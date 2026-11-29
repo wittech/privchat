@@ -35,6 +35,35 @@ pub fn create_route() -> Router<AdminServerState> {
         .route("/refresh", post(refresh_handler))
         .route("/introspect", post(introspect_handler))
         .route("/revoke", post(revoke_handler))
+        .route("/oidc/exchange", post(oidc_exchange_handler))
+}
+
+/// Trusted application exchanges a validated Casdoor access token for an IM session.
+/// Do not accept a client-supplied user_id, scope, audience or business system.
+#[derive(Deserialize)]
+pub struct OidcExchangeRequest {
+    pub access_token: String,
+    pub device_id: String,
+    pub device_info: crate::auth::DeviceInfo,
+}
+
+async fn oidc_exchange_handler(
+    State(state): State<AdminServerState>,
+    headers: HeaderMap,
+    Json(request): Json<OidcExchangeRequest>,
+) -> ApiResult<LoginResponse> {
+    verify_service_key(&headers, &state).await?;
+    crate::auth::validate_device_id(&request.device_id)?;
+    let svc = require_unified_token_service(&state)?;
+    let oidc = svc.casdoor().ok_or_else(|| ServerError::Validation("OIDC is not configured".into()))?;
+    let user_id = oidc.authenticate(&request.access_token).await?;
+    let result = svc.issue(IssueParams {
+        user_id, device_id: Some(request.device_id), device_info: request.device_info,
+        scope: Some(vec!["user".into()]), audience: None,
+        business_system_id: Some("casdoor".into()), access_ttl_secs: None,
+        ip_address: "0.0.0.0".into(),
+    }).await?;
+    Ok(ApiEnvelope::ok(LoginResponse::from(result)))
 }
 
 // =====================================================
@@ -103,6 +132,10 @@ async fn issue_handler(
 ) -> ApiResult<LoginResponse> {
     verify_service_key(&headers, &state).await?;
     let svc = require_unified_token_service(&state)?;
+
+    if svc.casdoor().is_some() {
+        return Err(ServerError::Unauthorized("OIDC mode requires /auth/oidc/exchange".into()));
+    }
 
     let params = IssueParams {
         user_id: request.user_id,

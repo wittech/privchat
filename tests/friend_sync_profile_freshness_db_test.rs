@@ -38,10 +38,9 @@ async fn ensure_user(pool: &sqlx::PgPool, user_id: i64, username: &str, display_
     let qr_key = privchat::rpc::qr::generate_qr_key();
     sqlx::query(
         r#"
-        INSERT INTO privchat_users (user_id, username, display_name, qr_key)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO "user" (owner, id, user_id, name, display_name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, $2, $3, $4)
         ON CONFLICT (user_id) DO UPDATE
-        SET username = EXCLUDED.username,
+        SET name = EXCLUDED.name,
             display_name = EXCLUDED.display_name
         "#,
     )
@@ -77,7 +76,7 @@ async fn cleanup(pool: &sqlx::PgPool, ids: &[i64]) {
             .bind(id)
             .execute(pool)
             .await;
-        let _ = sqlx::query("DELETE FROM privchat_users WHERE user_id = $1")
+        let _ = sqlx::query("DELETE FROM \"user\" WHERE user_id = $1")
             .bind(id)
             .execute(pool)
             .await;
@@ -152,7 +151,7 @@ async fn friend_sync_serves_the_database_profile_even_when_the_cache_is_stale() 
         .and_then(|v| v.as_i64())
         .expect("embedded user carries its own sync_version");
     let user_sync_version: i64 =
-        sqlx::query_scalar("SELECT sync_version FROM privchat_users WHERE user_id = $1")
+        sqlx::query_scalar("SELECT sync_version FROM \"user\" WHERE user_id = $1")
             .bind(peer)
             .fetch_one(&pool)
             .await
@@ -236,7 +235,7 @@ async fn friend_sync_does_not_reveal_a_personal_assistant_username() {
     cleanup(&pool, &[owner, assistant]).await;
     ensure_user(&pool, owner, "assistantowner", "Owner").await;
     ensure_user(&pool, assistant, "_pa_testhandle", "Assistant").await;
-    sqlx::query("UPDATE privchat_users SET user_type = $2 WHERE user_id = $1")
+    sqlx::query("UPDATE \"user\" SET user_type = $2 WHERE user_id = $1")
         .bind(assistant)
         .bind(privchat::rpc::helpers::USER_TYPE_PERSONAL_ASSISTANT)
         .execute(&pool)

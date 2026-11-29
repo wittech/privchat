@@ -151,15 +151,15 @@ pub async fn handle(body: Value, services: RpcServiceContext, ctx: RpcContext) -
             let mut items: Vec<SyncEntityItem> = Vec::with_capacity(users.len());
             for entry in users {
                 let user = entry.user;
-                let updated_at = user.updated_at.timestamp_millis();
+                let updated_at = user.updated_time.timestamp_millis();
                 next_version = next_version.max(entry.sync_version);
                 // 私人助理首版对他人不可见（ACCOUNT_IDENTITY_SPEC §6.5）；游标照常前进。
-                if user.id != user_id
+                if user.user_id != user_id
                     && crate::rpc::helpers::is_unreachable_user_type(user.user_type)
                     && crate::service::assistant_direct::owner_channel(
                         services.channel_service.pool(),
                         user_id,
-                        user.id,
+                        user.user_id,
                     )
                     .await
                     .map_err(|e| RpcError::internal(e.to_string()))?
@@ -168,20 +168,20 @@ pub async fn handle(body: Value, services: RpcServiceContext, ctx: RpcContext) -
                     continue;
                 }
                 items.push(SyncEntityItem {
-                    entity_id: user.id.to_string(),
+                    entity_id: user.user_id.to_string(),
                     version: entry.sync_version,
                     deleted: false,
                     payload: Some(json!({
-                        "user_id": user.id,
-                        "uid": user.id,
+                        "user_id": user.user_id,
+                        "uid": user.user_id,
                         // PROFILE_VISIBILITY D5:user 实体是共享公开投影,username
                         // 仅 self 行下发;好友的 username 由 friend 实体携带。
                         // nickname 未设置则透传 null/空——不再 fallback 为 user_<uid>
-                        "username": if user.id == user_id { user.username.clone() } else { None },
+                        "username": if user.user_id == user_id { user.name.clone() } else { None },
                         "nickname": user.display_name,
-                        "avatar": user.avatar_url.clone().unwrap_or_default(),
+                        "avatar": user.avatar.clone().unwrap_or_default(),
                         "user_type": user.user_type,
-                        "status": user.status,
+                        "status": user.status(),
                         "updated_at": updated_at
                     })),
                 });

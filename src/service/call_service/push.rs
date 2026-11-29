@@ -245,7 +245,7 @@ impl CallPushWorker {
             tx.commit().await?;
             return Ok(true);
         }
-        let registration=sqlx::query("SELECT r.platform,r.token,r.session_version,(SELECT u.push_token FROM privchat_user_devices u WHERE u.user_id=r.user_id AND u.device_id=r.device_id::text AND u.vendor='apns' AND u.apns_armed=true) AS ordinary_token FROM privchat_call_push_devices r JOIN privchat_devices d ON d.device_id=r.device_id AND d.user_id=r.user_id AND d.session_version=r.session_version JOIN privchat_users u ON u.user_id=r.user_id WHERE r.user_id=$1 AND r.device_id=$2 AND d.session_state=0 AND u.status=0")
+        let registration=sqlx::query("SELECT r.platform,r.token,r.session_version,(SELECT u.push_token FROM privchat_user_devices u WHERE u.user_id=r.user_id AND u.device_id=r.device_id::text AND u.vendor='apns' AND u.apns_armed=true) AS ordinary_token FROM privchat_call_push_devices r JOIN privchat_devices d ON d.device_id=r.device_id AND d.user_id=r.user_id AND d.session_version=r.session_version JOIN \"user\" u ON u.user_id=r.user_id WHERE r.user_id=$1 AND r.device_id=$2 AND d.session_state=0 AND (NOT COALESCE(u.is_forbidden,false) AND NOT COALESCE(u.is_deleted,false))")
             .bind(user as i64).bind(device).fetch_optional(&mut *tx).await?;
         let Some(r) = registration else {
             sqlx::query("UPDATE privchat_call_push_outbox SET status='cancelled',last_error='device_unavailable' WHERE id=$1").bind(id).execute(&mut *tx).await?;

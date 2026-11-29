@@ -287,8 +287,7 @@ mod tests {
         for uid in [A, B] {
             sqlx::query(
                 r#"
-                INSERT INTO privchat_users (user_id, username, display_name, qr_key)
-                VALUES ($1, $2, $2, $3)
+                INSERT INTO "user" (owner, id, user_id, name, display_name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, $2, $2, $3)
                 ON CONFLICT (user_id) DO NOTHING
                 "#,
             )

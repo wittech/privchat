@@ -143,7 +143,7 @@ pub struct ServerConfig {
     pub file_api_base_url: Option<String>,
     /// 账号体系归属（spec ACCOUNT_MODE）。
     ///
-    /// - [`AccountMode::Builtin`]：使用 server 内置账号系统（注册 / 登录 / refresh 全在本进程）
+    /// - 所有模式直接使用 Casdoor user；BUILTIN 仅保留为旧配置兼容值，不启用本地密码。
     /// - [`AccountMode::Platform`]：使用 privchat platform（外部）账号系统；server 仅负责 IM 通道
     ///   认证 token 由 platform 签发，server 端用户面 RPC（`account/auth/login`、
     ///   `account/user/register`、`account/auth/refresh`）一律 forbidden。
@@ -344,7 +344,7 @@ impl JwtConfig {
 
 /// 账号体系归属。
 ///
-/// - [`Builtin`](AccountMode::Builtin)：privchat-server 内置账号系统（独立部署 / 测试默认）
+/// - [`Builtin`](AccountMode::Builtin)：旧配置兼容值，不再提供本地密码认证。
 /// - [`Platform`](AccountMode::Platform)：账号体系托管于 privchat platform（如 privchat-application）；
 ///   server 端只承担 IM 通道职责，用户面 RPC 一律 forbidden。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -352,32 +352,55 @@ impl JwtConfig {
 pub enum AccountMode {
     Builtin,
     Platform,
+    Oidc,
 }
 
 impl Default for AccountMode {
     fn default() -> Self {
-        AccountMode::Builtin
+        AccountMode::Platform
     }
 }
+
+fn default_user_table() -> String { "public.user".into() }
 
 /// `[account]` 配置块。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AccountConfig {
     pub mode: AccountMode,
+    #[serde(default = "default_user_table")]
+    pub user_table: String,
+    #[serde(default)]
+    pub oidc: Option<crate::auth::casdoor::CasdoorConfig>,
 }
 
 impl Default for AccountConfig {
     fn default() -> Self {
         Self {
-            mode: AccountMode::Builtin,
+            mode: AccountMode::Platform,
+            user_table: default_user_table(),
+            oidc: None,
         }
     }
 }
 
 impl AccountConfig {
+    pub fn user_table(&self) -> &str {
+        self.oidc.as_ref().map(|c| c.user_table.as_str()).unwrap_or(&self.user_table)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        crate::auth::casdoor::quoted_user_table(self.user_table())?;
+        match (&self.mode, &self.oidc) {
+            (AccountMode::Oidc, Some(oidc)) => oidc.validate(),
+            (AccountMode::Oidc, None) => anyhow::bail!("account.mode=OIDC requires [account.oidc]"),
+            (_, Some(_)) => anyhow::bail!("[account.oidc] requires account.mode=OIDC"),
+            _ => Ok(()),
+        }
+    }
+
     /// PLATFORM 模式下，server 端用户面 RPC（login/register/refresh）必须拒绝。
     pub fn is_builtin(&self) -> bool {
-        self.mode == AccountMode::Builtin
+        self.mode == AccountMode::Platform
     }
 }
 
@@ -415,7 +438,7 @@ impl Default for ServerConfig {
             admin_api_port: 9090,
             admin_api_host: "0.0.0.0".to_string(),
             file_api_base_url: Some("http://localhost:9083/api/app".to_string()),
-            account: AccountConfig::default(), // 默认 BUILTIN（独立部署 / 测试）
+            account: AccountConfig::default(), // 默认平台认证，唯一目录为 Casdoor user
             system_message: SystemMessageConfig::default(),
             message: MessageConfig::default(),
             security: SecurityProtectionConfig::default(),
@@ -663,8 +686,9 @@ impl ServerConfig {
             match mode.trim().to_ascii_uppercase().as_str() {
                 "BUILTIN" => self.account.mode = AccountMode::Builtin,
                 "PLATFORM" => self.account.mode = AccountMode::Platform,
+                "OIDC" => self.account.mode = AccountMode::Oidc,
                 other => tracing::warn!(
-                    "PRIVCHAT_ACCOUNT_MODE 非法值 '{}'（仅支持 BUILTIN / PLATFORM），保留默认 {:?}",
+                    "PRIVCHAT_ACCOUNT_MODE 非法值 '{}'（仅支持 BUILTIN / PLATFORM / OIDC），保留默认 {:?}",
                     other,
                     self.account.mode
                 ),
@@ -979,6 +1003,10 @@ impl ServerConfig {
 
     /// 校验必填配置项，缺失则报错退出
     fn validate(&self) -> Result<()> {
+        self.account.validate()?;
+        if self.database.max_connections < 2 {
+            anyhow::bail!("Casdoor directory requires at least 2 database connections (one directory listener)");
+        }
         let mut missing = Vec::new();
 
         if self.database_url.is_empty() {
@@ -1406,6 +1434,8 @@ struct TomlDatabaseConfig {
 #[derive(Debug, Deserialize)]
 struct TomlAccountConfig {
     mode: Option<AccountMode>,
+    user_table: Option<String>,
+    oidc: Option<crate::auth::casdoor::CasdoorConfig>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1900,6 +1930,8 @@ impl TryFrom<TomlConfig> for ServerConfig {
             if let Some(mode) = account.mode {
                 config.account.mode = mode;
             }
+            config.account.oidc = account.oidc;
+            if let Some(table) = account.user_table { config.account.user_table = table; }
         }
 
         if let Some(system_msg) = toml.system_message {

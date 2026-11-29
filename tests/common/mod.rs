@@ -104,3 +104,24 @@ macro_rules! scratch_or_skip {
         }
     };
 }
+
+/// Test-only native Casdoor table; applications use Casdoor's complete schema.
+/// The historic baseline is converted before business test fixtures are inserted.
+pub async fn prepare_native_users(conn: &mut PgConnection) {
+    conn.execute(
+        r#"CREATE TABLE public."user" (
+        owner varchar(100) NOT NULL,name varchar(255) NOT NULL,id varchar(100),
+        password varchar(150),password_salt varchar(100),password_type varchar(100),
+        phone varchar(100),email varchar(100),display_name varchar(100),avatar text,
+        is_forbidden bool DEFAULT false,is_deleted bool DEFAULT false,
+        created_time varchar(100) DEFAULT '',updated_time varchar(100) DEFAULT '',
+        last_signin_time varchar(100) DEFAULT '',PRIMARY KEY(owner,name))"#,
+    )
+    .await
+    .expect("native Casdoor fixture");
+    conn.execute(
+        r#"CALL public.privchat_merge_casdoor_users('public."user"'::regclass,'[]'::jsonb)"#,
+    )
+    .await
+    .expect("native user cutover");
+}

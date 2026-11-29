@@ -512,6 +512,10 @@ impl CacheManager {
     }
 
     /// 丢弃一个用户的资料缓存（L1 + L2）。
+    pub fn invalidate_all_local_user_profiles(&self) {
+        self.l1_user_profiles.invalidate_all();
+    }
+
     ///
     /// 资料写入必须调用它。少了这一步，缓存里的旧昵称/头像会被当成权威值一直发下去
     /// ——2026-09-09 生产上正是如此：DB 里昵称已更新、`sync_version` 也 bump 了，但

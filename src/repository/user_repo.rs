@@ -15,1072 +15,399 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! 用户仓库 - PostgreSQL 实现
-
-use crate::error::DatabaseError;
-use crate::model::user::User;
-use crate::rpc::qr::{generate_qr_key, is_qr_key_unique_violation, QR_KEY_MAX_GENERATION_RETRIES};
+//! Direct Casdoor user repository. No legacy table or compatibility view.
+use crate::{error::DatabaseError, model::user::User};
+use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 use std::sync::Arc;
 
-/// 用户仓库 (PostgreSQL 实现)
 #[derive(Clone)]
 pub struct UserRepository {
     pool: Arc<PgPool>,
+    external_identity: bool,
 }
-
 pub struct RelatedUserSyncEntry {
     pub user: User,
     pub sync_version: u64,
 }
-
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct GroupMemberUserProjection {
     pub user_id: i64,
-    pub username: Option<String>,
+    pub name: Option<String>,
     pub display_name: Option<String>,
-    pub avatar_url: Option<String>,
+    pub avatar: Option<String>,
     pub user_type: i16,
 }
 
+// Never select password/password_type/password_salt from Casdoor.
+const COLUMNS: &str = "user_id,owner,id,name,phone,email,display_name,avatar,user_type,
+    is_forbidden,is_deleted,privacy_settings,created_time,updated_time,last_signin_time,
+    business_system_id,sync_version,qr_key";
+#[derive(sqlx::FromRow)]
+struct CasdoorUserRow {
+    user_id: i64,
+    owner: String,
+    id: Option<String>,
+    name: String,
+    phone: Option<String>,
+    email: Option<String>,
+    display_name: Option<String>,
+    avatar: Option<String>,
+    user_type: i16,
+    is_forbidden: Option<bool>,
+    is_deleted: Option<bool>,
+    privacy_settings: serde_json::Value,
+    created_time: Option<String>,
+    updated_time: Option<String>,
+    last_signin_time: Option<String>,
+    business_system_id: Option<String>,
+    sync_version: i64,
+    qr_key: String,
+}
+fn parse_time(value: Option<&str>) -> Result<Option<DateTime<Utc>>, DatabaseError> {
+    value
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            DateTime::parse_from_rfc3339(s)
+                .map(|dt| dt.with_timezone(&Utc))
+                .map_err(|_| DatabaseError::Database("Invalid Casdoor RFC3339 timestamp".into()))
+        })
+        .transpose()
+}
+
+#[cfg(test)]
+mod native_time_tests {
+    use super::*;
+    #[test]
+    fn casdoor_time_parsing_is_explicit_and_timezone_aware() {
+        assert_eq!(
+            parse_time(Some("2026-11-29T08:00:00+08:00")).unwrap(),
+            parse_time(Some("2026-11-29T00:00:00Z")).unwrap()
+        );
+        assert_eq!(parse_time(None).unwrap(), None);
+        assert_eq!(parse_time(Some("")).unwrap(), None);
+        assert!(parse_time(Some("2026-11-29 08:00:00")).is_err());
+        assert!(parse_time(Some("not-a-time")).is_err());
+    }
+}
+impl TryFrom<CasdoorUserRow> for User {
+    type Error = DatabaseError;
+    fn try_from(r: CasdoorUserRow) -> Result<Self, Self::Error> {
+        if r.user_id <= 0 || r.sync_version < 0 {
+            return Err(DatabaseError::Database(
+                "Invalid Casdoor numeric identity/version".into(),
+            ));
+        }
+        let created_time = parse_time(r.created_time.as_deref())?.unwrap_or(DateTime::UNIX_EPOCH);
+        Ok(Self {
+            user_id: r.user_id as u64,
+            owner: r.owner,
+            id: r.id.unwrap_or_default(),
+            name: Some(r.name),
+            phone: r.phone.filter(|s| !s.is_empty()),
+            email: r.email.filter(|s| !s.is_empty()),
+            display_name: r.display_name,
+            avatar: r.avatar,
+            user_type: r.user_type,
+            is_forbidden: r.is_forbidden.unwrap_or(false),
+            is_deleted: r.is_deleted.unwrap_or(false),
+            privacy_settings: r.privacy_settings,
+            created_time,
+            updated_time: parse_time(r.updated_time.as_deref())?.unwrap_or(created_time),
+            last_signin_time: parse_time(r.last_signin_time.as_deref())?,
+            business_system_id: r.business_system_id,
+            sync_version: r.sync_version as u64,
+            qr_key: r.qr_key,
+        })
+    }
+}
+fn db_error(error: sqlx::Error) -> DatabaseError {
+    if let sqlx::Error::Database(ref e) = error {
+        if e.code().as_deref() == Some("23505") {
+            return DatabaseError::DuplicateEntry(
+                e.constraint().unwrap_or("casdoor_unique").into(),
+            );
+        }
+    }
+    DatabaseError::Database(format!("Casdoor user query failed: {error}"))
+}
 impl UserRepository {
-    /// 创建新的用户仓库
-    pub fn new(pool: Arc<PgPool>) -> Self {
-        Self { pool }
+    pub async fn validate_directory(pool: &PgPool, table: &str) -> Result<(), DatabaseError> {
+        let physical:bool=sqlx::query_scalar(r#"SELECT EXISTS(SELECT 1 FROM pg_class
+            WHERE oid=to_regclass($1) AND relkind IN ('r','p'))
+            AND to_regclass('"user"')=to_regclass($1)
+            AND EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.privchat_devices'::regclass
+                AND contype='f' AND confrelid=to_regclass($1))"#)
+            .bind(table).fetch_one(pool).await.map_err(db_error)?;
+        if !physical {
+            return Err(DatabaseError::Validation(
+                "Complete the physical Casdoor user cutover before starting PrivChat".into(),
+            ));
+        }
+        sqlx::query(
+            r#"SELECT user_id,owner,id,name,avatar,is_forbidden,is_deleted,created_time,
+            updated_time,last_signin_time,privacy_settings,sync_version,business_system_id,qr_key
+            FROM "user" LIMIT 0"#,
+        )
+        .execute(pool)
+        .await
+        .map_err(db_error)?;
+        Ok(())
     }
 
-    /// 根据ID查找用户
-    pub async fn find_by_id(&self, user_id: u64) -> Result<Option<User>, DatabaseError> {
-        #[derive(sqlx::FromRow)]
-        struct UserRow {
-            user_id: i64,
-            username: Option<String>,
-            password_hash: Option<String>,
-            phone: Option<String>,
-            email: Option<String>,
-            display_name: Option<String>,
-            avatar_url: Option<String>,
-            user_type: Option<i16>,
-            status: Option<i16>,
-            privacy_settings: Option<serde_json::Value>,
-            created_at: i64,
-            updated_at: i64,
-            last_active_at: Option<i64>,
-            business_system_id: Option<String>,
+    /// Constructor for repository tests/provisioning tools. The server always
+    /// enables external_identity, so account creation belongs to Casdoor.
+    pub fn new(pool: Arc<PgPool>) -> Self {
+        Self {
+            pool,
+            external_identity: false,
         }
-
-        let row = sqlx::query_as::<_, UserRow>(
-            r#"
-            SELECT 
-                user_id,
-                username,
-                password_hash,
-                phone,
-                email,
-                display_name,
-                avatar_url,
-                user_type,
-                status,
-                privacy_settings,
-                created_at,
-                updated_at,
-                last_active_at,
-                business_system_id
-            FROM privchat_users
-            WHERE user_id = $1
-            "#,
-        )
+    }
+    pub fn with_external_identity(mut self, external: bool) -> Self {
+        self.external_identity = external;
+        self
+    }
+    pub fn uses_external_identity(&self) -> bool {
+        self.external_identity
+    }
+    async fn find_unique(
+        &self,
+        predicate: &str,
+        value: &str,
+    ) -> Result<Option<User>, DatabaseError> {
+        let sql = format!(r#"SELECT {COLUMNS} FROM "user" WHERE {predicate} LIMIT 2"#);
+        let rows = sqlx::query_as::<_, CasdoorUserRow>(&sql)
+            .bind(value)
+            .fetch_all(self.pool.as_ref())
+            .await
+            .map_err(db_error)?;
+        if rows.len() > 1 {
+            return Err(DatabaseError::DuplicateEntry(
+                "Ambiguous Casdoor identity; use user_id".into(),
+            ));
+        }
+        rows.into_iter().next().map(User::try_from).transpose()
+    }
+    pub async fn find_by_id(&self, user_id: u64) -> Result<Option<User>, DatabaseError> {
+        sqlx::query_as::<_, CasdoorUserRow>(&format!(
+            r#"SELECT {COLUMNS} FROM "user" WHERE user_id=$1"#
+        ))
         .bind(user_id as i64)
         .fetch_optional(self.pool.as_ref())
         .await
-        .map_err(|e| DatabaseError::Database(format!("Failed to query user: {}", e)))?;
-
-        match row {
-            Some(r) => Ok(Some(User::from_db_row(
-                r.user_id,
-                r.username,
-                r.password_hash,
-                r.phone,
-                r.email,
-                r.display_name,
-                r.avatar_url,
-                r.user_type.unwrap_or(0),
-                r.status.unwrap_or(0),
-                r.privacy_settings
-                    .unwrap_or(serde_json::Value::Object(serde_json::Map::new())),
-                r.created_at,
-                r.updated_at,
-                r.last_active_at,
-                r.business_system_id,
-            ))),
-            None => Ok(None),
-        }
+        .map_err(db_error)?
+        .map(User::try_from)
+        .transpose()
     }
-
-    /// Batch profile projection for a group roster. One roster request must not
-    /// degrade into one database query per member.
+    pub async fn find_by_username(&self, name: &str) -> Result<Option<User>, DatabaseError> {
+        self.find_unique("lower(name)=lower($1)", name).await
+    }
+    pub async fn find_by_phone(&self, phone: &str) -> Result<Option<User>, DatabaseError> {
+        self.find_unique("NULLIF(phone,'')=$1", phone).await
+    }
+    pub async fn find_by_email(&self, email: &str) -> Result<Option<User>, DatabaseError> {
+        self.find_unique("lower(NULLIF(email,''))=lower($1)", email)
+            .await
+    }
     pub async fn find_group_member_projections(
         &self,
         user_ids: &[u64],
     ) -> Result<Vec<GroupMemberUserProjection>, DatabaseError> {
-        if user_ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let ids = user_ids.iter().map(|id| *id as i64).collect::<Vec<_>>();
-        sqlx::query_as::<_, GroupMemberUserProjection>(
-            r#"
-            SELECT
-                user_id,
-                username,
-                display_name,
-                avatar_url,
-                -- 字面量必须同型：`0` 是 INT4，会把 smallint 列的结果类型抬成 INT4，
-                -- 而 sqlx 按声明的 i16 解码 → 运行期 decode 失败。编译和单测都看不见
-                -- 这个提升（它发生在 Postgres 侧），只有连真实库才会炸。
-                COALESCE(user_type, 0::SMALLINT) AS user_type
-            FROM privchat_users
-            WHERE user_id = ANY($1::BIGINT[])
-            "#,
-        )
-        .bind(&ids)
-        .fetch_all(self.pool.as_ref())
-        .await
-        .map_err(|e| {
-            DatabaseError::Database(format!("Failed to batch query group member profiles: {e}"))
-        })
+        let ids: Vec<i64> = user_ids.iter().map(|i| *i as i64).collect();
+        sqlx::query_as(r#"SELECT user_id,name,display_name,avatar,user_type FROM "user" WHERE user_id=ANY($1)"#)
+            .bind(ids).fetch_all(self.pool.as_ref()).await.map_err(db_error)
     }
-
-    /// 根据用户名查找用户
-    pub async fn find_by_username(&self, username: &str) -> Result<Option<User>, DatabaseError> {
-        #[derive(sqlx::FromRow)]
-        struct UserRow {
-            user_id: i64,
-            username: Option<String>,
-            password_hash: Option<String>,
-            phone: Option<String>,
-            email: Option<String>,
-            display_name: Option<String>,
-            avatar_url: Option<String>,
-            user_type: Option<i16>,
-            status: Option<i16>,
-            privacy_settings: Option<serde_json::Value>,
-            created_at: i64,
-            updated_at: i64,
-            last_active_at: Option<i64>,
-            business_system_id: Option<String>,
+    async fn insert(&self, user: &User, explicit_id: bool) -> Result<User, DatabaseError> {
+        if self.external_identity {
+            return Err(DatabaseError::Forbidden(
+                "Provision accounts in Casdoor".into(),
+            ));
         }
-
-        let row = sqlx::query_as::<_, UserRow>(
-            r#"
-            SELECT 
-                user_id,
-                username,
-                password_hash,
-                phone,
-                email,
-                display_name,
-                avatar_url,
-                user_type,
-                status,
-                privacy_settings,
-                created_at,
-                updated_at,
-                last_active_at,
-                business_system_id
-            FROM privchat_users
-            WHERE LOWER(username) = LOWER($1)
-            "#,
-        )
-        .bind(username)
-        .fetch_optional(self.pool.as_ref())
-        .await
-        .map_err(|e| DatabaseError::Database(format!("Failed to query user by username: {}", e)))?;
-
-        match row {
-            Some(r) => Ok(Some(User::from_db_row(
-                r.user_id,
-                r.username,
-                r.password_hash,
-                r.phone,
-                r.email,
-                r.display_name,
-                r.avatar_url,
-                r.user_type.unwrap_or(0),
-                r.status.unwrap_or(0),
-                r.privacy_settings
-                    .unwrap_or(serde_json::Value::Object(serde_json::Map::new())),
-                r.created_at,
-                r.updated_at,
-                r.last_active_at,
-                r.business_system_id,
-            ))),
-            None => Ok(None),
-        }
+        let row=sqlx::query_as::<_,CasdoorUserRow>(&format!(r#"INSERT INTO "user"
+            (user_id,owner,id,name,phone,email,display_name,avatar,user_type,is_forbidden,is_deleted,
+             privacy_settings,created_time,updated_time,last_signin_time,business_system_id,qr_key)
+            VALUES(COALESCE($1,nextval('public.casdoor_user_id_seq')), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+            RETURNING {COLUMNS}"#))
+            .bind(if explicit_id {Some(user.user_id as i64)} else {None})
+            .bind(&user.owner).bind(&user.id).bind(&user.name).bind(&user.phone).bind(&user.email)
+            .bind(&user.display_name).bind(&user.avatar).bind(user.user_type).bind(user.is_forbidden).bind(user.is_deleted)
+            .bind(&user.privacy_settings).bind(user.created_time.to_rfc3339()).bind(user.updated_time.to_rfc3339())
+            .bind(user.last_signin_time.map(|dt|dt.to_rfc3339())).bind(&user.business_system_id).bind(&user.qr_key)
+            .fetch_one(self.pool.as_ref()).await.map_err(db_error)?;
+        row.try_into()
     }
-
-    /// 根据手机号查找用户（v1.2 service API 幂等检测用）。
-    ///
-    /// `phone` 必须是已规范化（trim）后的字符串；不做大小写折叠（手机号本身是数字）。
-    pub async fn find_by_phone(&self, phone: &str) -> Result<Option<User>, DatabaseError> {
-        #[derive(sqlx::FromRow)]
-        struct UserRow {
-            user_id: i64,
-            username: Option<String>,
-            password_hash: Option<String>,
-            phone: Option<String>,
-            email: Option<String>,
-            display_name: Option<String>,
-            avatar_url: Option<String>,
-            user_type: Option<i16>,
-            status: Option<i16>,
-            privacy_settings: Option<serde_json::Value>,
-            created_at: i64,
-            updated_at: i64,
-            last_active_at: Option<i64>,
-            business_system_id: Option<String>,
-        }
-
-        let row = sqlx::query_as::<_, UserRow>(
-            r#"
-            SELECT
-                user_id,
-                username,
-                password_hash,
-                phone,
-                email,
-                display_name,
-                avatar_url,
-                user_type,
-                status,
-                privacy_settings,
-                created_at,
-                updated_at,
-                last_active_at,
-                business_system_id
-            FROM privchat_users
-            WHERE phone = $1
-            "#,
-        )
-        .bind(phone)
-        .fetch_optional(self.pool.as_ref())
-        .await
-        .map_err(|e| DatabaseError::Database(format!("Failed to query user by phone: {}", e)))?;
-
-        match row {
-            Some(r) => Ok(Some(User::from_db_row(
-                r.user_id,
-                r.username,
-                r.password_hash,
-                r.phone,
-                r.email,
-                r.display_name,
-                r.avatar_url,
-                r.user_type.unwrap_or(0),
-                r.status.unwrap_or(0),
-                r.privacy_settings
-                    .unwrap_or(serde_json::Value::Object(serde_json::Map::new())),
-                r.created_at,
-                r.updated_at,
-                r.last_active_at,
-                r.business_system_id,
-            ))),
-            None => Ok(None),
-        }
-    }
-
-    /// 根据邮箱查找用户
-    pub async fn find_by_email(&self, email: &str) -> Result<Option<User>, DatabaseError> {
-        #[derive(sqlx::FromRow)]
-        struct UserRow {
-            user_id: i64,
-            username: Option<String>,
-            password_hash: Option<String>,
-            phone: Option<String>,
-            email: Option<String>,
-            display_name: Option<String>,
-            avatar_url: Option<String>,
-            user_type: Option<i16>,
-            status: Option<i16>,
-            privacy_settings: Option<serde_json::Value>,
-            created_at: i64,
-            updated_at: i64,
-            last_active_at: Option<i64>,
-            business_system_id: Option<String>,
-        }
-
-        let row = sqlx::query_as::<_, UserRow>(
-            r#"
-            SELECT 
-                user_id,
-                username,
-                password_hash,
-                phone,
-                email,
-                display_name,
-                avatar_url,
-                user_type,
-                status,
-                privacy_settings,
-                created_at,
-                updated_at,
-                last_active_at,
-                business_system_id
-            FROM privchat_users
-            WHERE LOWER(email) = LOWER($1)
-            "#,
-        )
-        .bind(email)
-        .fetch_optional(self.pool.as_ref())
-        .await
-        .map_err(|e| DatabaseError::Database(format!("Failed to query user by email: {}", e)))?;
-
-        match row {
-            Some(r) => Ok(Some(User::from_db_row(
-                r.user_id,
-                r.username,
-                r.password_hash,
-                r.phone,
-                r.email,
-                r.display_name,
-                r.avatar_url,
-                r.user_type.unwrap_or(0),
-                r.status.unwrap_or(0),
-                r.privacy_settings
-                    .unwrap_or(serde_json::Value::Object(serde_json::Map::new())),
-                r.created_at,
-                r.updated_at,
-                r.last_active_at,
-                r.business_system_id,
-            ))),
-            None => Ok(None),
-        }
-    }
-
-    /// 创建用户
     pub async fn create(&self, user: &User) -> Result<User, DatabaseError> {
-        let (
-            _user_id,
-            username,
-            password_hash,
-            phone,
-            email,
-            display_name,
-            avatar_url,
-            user_type,
-            status,
-            privacy_settings,
-            created_at,
-            updated_at,
-            last_active_at,
-            business_system_id,
-        ) = user.to_db_values();
-
-        // 检查用户名是否已存在（仅当 username 给定时）
-        if let Some(ref username_val) = username {
-            let exists: Option<(i32,)> =
-                sqlx::query_as("SELECT 1 FROM privchat_users WHERE LOWER(username) = LOWER($1)")
-                    .bind(username_val)
-                    .fetch_optional(self.pool.as_ref())
-                    .await
-                    .map_err(|e| {
-                        DatabaseError::Database(format!("Failed to check username: {}", e))
-                    })?;
-
-            if exists.is_some() {
-                return Err(DatabaseError::DuplicateEntry(
-                    "Username already exists".to_string(),
-                ));
-            }
-        }
-
-        // 检查邮箱是否已存在
-        if let Some(ref email_val) = email {
-            let exists: Option<(i32,)> =
-                sqlx::query_as("SELECT 1 FROM privchat_users WHERE LOWER(email) = LOWER($1)")
-                    .bind(email_val)
-                    .fetch_optional(self.pool.as_ref())
-                    .await
-                    .map_err(|e| {
-                        DatabaseError::Database(format!("Failed to check email: {}", e))
-                    })?;
-
-            if exists.is_some() {
-                return Err(DatabaseError::DuplicateEntry(
-                    "Email already exists".to_string(),
-                ));
-            }
-        }
-
-        // QR_CODE_SPEC v1.3：每行 INSERT 都生成一个新的 qr_key；与 qr_key UNIQUE
-        // 约束的冲突走重试（理论概率 ≈ 1/2^95，但仍保留 5 次防御性兜底）；
-        // username/email/phone 等其他 UNIQUE 冲突仍按原有的 DuplicateEntry 返回。
-        let mut last_err: Option<sqlx::Error> = None;
-        for _ in 0..QR_KEY_MAX_GENERATION_RETRIES {
-            let qr_key = generate_qr_key();
-            let attempt = sqlx::query!(
-                r#"
-                INSERT INTO privchat_users (
-                    username, password_hash, phone, email, display_name, avatar_url,
-                    user_type, status, privacy_settings, created_at, updated_at, last_active_at,
-                    business_system_id, qr_key
-                )
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-                RETURNING user_id
-                "#,
-                username,
-                password_hash,
-                phone,
-                email,
-                display_name,
-                avatar_url,
-                user_type,
-                status,
-                serde_json::to_value(&privacy_settings)
-                    .unwrap_or(serde_json::Value::Object(serde_json::Map::new())),
-                created_at,
-                updated_at,
-                last_active_at,
-                business_system_id,
-                qr_key,
-            )
-            .fetch_one(self.pool.as_ref())
-            .await;
-
-            match attempt {
-                Ok(row) => {
-                    let mut created_user = user.clone();
-                    created_user.id = row.user_id as u64;
-                    return Ok(created_user);
-                }
-                Err(e) if is_qr_key_unique_violation(&e) => {
-                    // 极小概率：重新生成 qr_key 再试
-                    last_err = Some(e);
-                    continue;
-                }
-                Err(e) => {
-                    // 其他 23505 = username/email/phone 等业务级 UNIQUE 冲突
-                    if let sqlx::Error::Database(db_err) = &e {
-                        if db_err.code().as_deref() == Some("23505") {
-                            return Err(DatabaseError::DuplicateEntry(
-                                db_err.constraint().unwrap_or("unknown_unique").to_string(),
-                            ));
-                        }
-                    }
-                    return Err(DatabaseError::Database(format!(
-                        "Failed to create user: {}",
-                        e
-                    )));
-                }
-            }
-        }
-        // 5 次都撞 qr_key UNIQUE，极其罕见，把最后一次错抛出
-        Err(DatabaseError::Database(format!(
-            "Failed to create user: exhausted qr_key retries; last={:?}",
-            last_err
-        )))
+        self.insert(user, false).await
     }
-
-    /// 创建用户（指定 user_id，用于系统用户等特殊情况）
     pub async fn create_with_id(&self, user: &User) -> Result<User, DatabaseError> {
-        let (
-            user_id,
-            username,
-            password_hash,
-            phone,
-            email,
-            display_name,
-            avatar_url,
-            user_type,
-            status,
-            privacy_settings,
-            created_at,
-            updated_at,
-            last_active_at,
-            business_system_id,
-        ) = user.to_db_values();
-
-        // 检查 user_id 是否已存在
-        let exists: Option<(i32,)> =
-            sqlx::query_as("SELECT 1 FROM privchat_users WHERE user_id = $1")
-                .bind(user_id as i64)
-                .fetch_optional(self.pool.as_ref())
-                .await
-                .map_err(|e| DatabaseError::Database(format!("Failed to check user_id: {}", e)))?;
-
-        if exists.is_some() {
-            return Err(DatabaseError::DuplicateEntry(format!(
-                "User with id {} already exists",
-                user_id
-            )));
-        }
-
-        // 检查用户名是否已存在（仅当 username 给定时）
-        if let Some(ref username_val) = username {
-            let exists: Option<(i32,)> =
-                sqlx::query_as("SELECT 1 FROM privchat_users WHERE LOWER(username) = LOWER($1)")
-                    .bind(username_val)
-                    .fetch_optional(self.pool.as_ref())
-                    .await
-                    .map_err(|e| {
-                        DatabaseError::Database(format!("Failed to check username: {}", e))
-                    })?;
-
-            if exists.is_some() {
-                return Err(DatabaseError::DuplicateEntry(
-                    "Username already exists".to_string(),
-                ));
-            }
-        }
-
-        // 检查邮箱是否已存在
-        if let Some(ref email_val) = email {
-            let exists: Option<(i32,)> =
-                sqlx::query_as("SELECT 1 FROM privchat_users WHERE LOWER(email) = LOWER($1)")
-                    .bind(email_val)
-                    .fetch_optional(self.pool.as_ref())
-                    .await
-                    .map_err(|e| {
-                        DatabaseError::Database(format!("Failed to check email: {}", e))
-                    })?;
-
-            if exists.is_some() {
-                return Err(DatabaseError::DuplicateEntry(
-                    "Email already exists".to_string(),
-                ));
-            }
-        }
-
-        // QR_CODE_SPEC v1.3：同 `create()`，对 qr_key UNIQUE 冲突做重试。
-        let mut last_err: Option<sqlx::Error> = None;
-        for _ in 0..QR_KEY_MAX_GENERATION_RETRIES {
-            let qr_key = generate_qr_key();
-            let attempt = sqlx::query!(
-                r#"
-                INSERT INTO privchat_users (
-                    user_id, username, password_hash, phone, email, display_name, avatar_url,
-                    user_type, status, privacy_settings, created_at, updated_at, last_active_at,
-                    business_system_id, qr_key
-                )
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-                RETURNING user_id
-                "#,
-                user_id as i64,
-                username,
-                password_hash,
-                phone,
-                email,
-                display_name,
-                avatar_url,
-                user_type,
-                status,
-                serde_json::to_value(&privacy_settings)
-                    .unwrap_or(serde_json::Value::Object(serde_json::Map::new())),
-                created_at,
-                updated_at,
-                last_active_at,
-                business_system_id,
-                qr_key,
-            )
-            .fetch_one(self.pool.as_ref())
-            .await;
-
-            match attempt {
-                Ok(row) => {
-                    let mut created_user = user.clone();
-                    created_user.id = row.user_id as u64;
-                    return Ok(created_user);
-                }
-                Err(e) if is_qr_key_unique_violation(&e) => {
-                    last_err = Some(e);
-                    continue;
-                }
-                Err(e) => {
-                    return Err(DatabaseError::Database(format!(
-                        "Failed to create user with id: {}",
-                        e
-                    )));
-                }
-            }
-        }
-        Err(DatabaseError::Database(format!(
-            "Failed to create user with id: exhausted qr_key retries; last={:?}",
-            last_err
-        )))
+        self.insert(user, true).await
     }
-
-    /// 更新用户
     pub async fn update(&self, user: &User) -> Result<User, DatabaseError> {
-        let (
-            user_id,
-            username,
-            password_hash,
-            phone,
-            email,
-            display_name,
-            avatar_url,
-            user_type,
-            status,
-            privacy_settings,
-            _created_at,
-            updated_at,
-            last_active_at,
-            business_system_id,
-        ) = user.to_db_values();
-
-        let rows_affected = sqlx::query!(
-            r#"
-            UPDATE privchat_users
-            SET
-                username = $2,
-                password_hash = $3,
-                phone = $4,
-                email = $5,
-                display_name = $6,
-                avatar_url = $7,
-                user_type = $8,
-                status = $9,
-                privacy_settings = $10,
-                updated_at = $11,
-                last_active_at = $12,
-                business_system_id = $13
-            WHERE user_id = $1
-            "#,
-            user_id,
-            username,
-            password_hash,
-            phone,
-            email,
-            display_name,
-            avatar_url,
-            user_type,
-            status,
-            serde_json::to_value(&privacy_settings)
-                .unwrap_or(serde_json::Value::Object(serde_json::Map::new())),
-            updated_at,
-            last_active_at,
-            business_system_id,
-        )
-        .execute(self.pool.as_ref())
+        let row = sqlx::query_as::<_, CasdoorUserRow>(&format!(
+            r#"UPDATE "user" SET
+            phone=$2,email=$3,display_name=$4,avatar=$5,user_type=$6,is_forbidden=$7,is_deleted=$8,
+            privacy_settings=$9,updated_time=$10,last_signin_time=$11,business_system_id=$12
+            WHERE user_id=$1 RETURNING {COLUMNS}"#
+        ))
+        .bind(user.user_id as i64)
+        .bind(&user.phone)
+        .bind(&user.email)
+        .bind(&user.display_name)
+        .bind(&user.avatar)
+        .bind(user.user_type)
+        .bind(user.is_forbidden)
+        .bind(user.is_deleted)
+        .bind(&user.privacy_settings)
+        .bind(user.updated_time.to_rfc3339())
+        .bind(user.last_signin_time.map(|dt| dt.to_rfc3339()))
+        .bind(&user.business_system_id)
+        .fetch_optional(self.pool.as_ref())
         .await
-        .map_err(|e| {
-            // PostgreSQL 23505 = unique_violation：转 DuplicateEntry，让 service 层透传成 409
-            // 主要触发字段：username / phone / email 的 UNIQUE 约束
-            if let sqlx::Error::Database(db_err) = &e {
-                if db_err.code().as_deref() == Some("23505") {
-                    return DatabaseError::DuplicateEntry(
-                        db_err.constraint().unwrap_or("unknown_unique").to_string(),
-                    );
-                }
-            }
-            DatabaseError::Database(format!("Failed to update user: {}", e))
-        })?;
-
-        if rows_affected.rows_affected() == 0 {
-            return Err(DatabaseError::NotFound("User not found".to_string()));
-        }
-
-        Ok(user.clone())
+        .map_err(db_error)?
+        .ok_or_else(|| DatabaseError::NotFound("Casdoor user not found".into()))?;
+        row.try_into()
     }
-
-    /// 更新用户最后登录时间
+    /// A self-service profile write must never replay stale Casdoor credentials,
+    /// privacy settings or account flags from a previous read.
+    pub async fn update_profile(
+        &self,
+        user_id: u64,
+        display_name: Option<&str>,
+        avatar: Option<&str>,
+    ) -> Result<User, DatabaseError> {
+        let row = sqlx::query_as::<_, CasdoorUserRow>(&format!(
+            r#"UPDATE "user" SET
+            display_name=CASE WHEN $2 THEN NULLIF($3,'') ELSE display_name END,
+            avatar=CASE WHEN $4 THEN NULLIF($5,'') ELSE avatar END,
+            updated_time=$6 WHERE user_id=$1 RETURNING {COLUMNS}"#
+        ))
+        .bind(user_id as i64)
+        .bind(display_name.is_some())
+        .bind(display_name.map(str::trim))
+        .bind(avatar.is_some())
+        .bind(avatar.map(str::trim))
+        .bind(Utc::now().to_rfc3339())
+        .fetch_optional(self.pool.as_ref())
+        .await
+        .map_err(db_error)?
+        .ok_or_else(|| DatabaseError::NotFound("Casdoor user not found".into()))?;
+        row.try_into()
+    }
     pub async fn update_last_login(
         &self,
         user_id: u64,
         _timestamp: u64,
     ) -> Result<(), DatabaseError> {
-        let now = chrono::Utc::now().timestamp_millis();
-
-        let rows_affected = sqlx::query(
-            r#"
-            UPDATE privchat_users
-            SET last_active_at = $2, updated_at = $2
-            WHERE user_id = $1
-            "#,
+        let now = Utc::now().to_rfc3339();
+        let result = sqlx::query(
+            r#"UPDATE "user" SET last_signin_time=$2,updated_time=$2 WHERE user_id=$1"#,
         )
         .bind(user_id as i64)
         .bind(now)
         .execute(self.pool.as_ref())
         .await
-        .map_err(|e| DatabaseError::Database(format!("Failed to update last login: {}", e)))?;
-
-        if rows_affected.rows_affected() == 0 {
-            return Err(DatabaseError::NotFound("User not found".to_string()));
+        .map_err(db_error)?;
+        if result.rows_affected() == 0 {
+            return Err(DatabaseError::NotFound("Casdoor user not found".into()));
         }
-
         Ok(())
     }
-
-    /// 以单调 sync_version 作为集合型增量 cursor，获取相关用户资料。
     pub async fn find_related_since(
         &self,
-        related_user_ids: &[u64],
-        since_version: u64,
+        user_ids: &[u64],
+        since: u64,
         limit: u32,
     ) -> Result<Vec<RelatedUserSyncEntry>, DatabaseError> {
-        if related_user_ids.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        #[derive(sqlx::FromRow)]
-        struct UserRow {
-            user_id: i64,
-            username: Option<String>,
-            password_hash: Option<String>,
-            phone: Option<String>,
-            email: Option<String>,
-            display_name: Option<String>,
-            avatar_url: Option<String>,
-            user_type: Option<i16>,
-            status: Option<i16>,
-            privacy_settings: Option<serde_json::Value>,
-            created_at: i64,
-            updated_at: i64,
-            sync_version: i64,
-            last_active_at: Option<i64>,
-            business_system_id: Option<String>,
-        }
-
-        let ids: Vec<i64> = related_user_ids.iter().map(|id| *id as i64).collect();
-        let rows = sqlx::query_as::<_, UserRow>(
-            r#"
-            SELECT
-                user_id,
-                username,
-                password_hash,
-                phone,
-                email,
-                display_name,
-                avatar_url,
-                user_type,
-                status,
-                privacy_settings,
-                created_at,
-                updated_at,
-                sync_version,
-                last_active_at,
-                business_system_id
-            FROM privchat_users
-            WHERE user_id = ANY($1::BIGINT[])
-              AND sync_version > $2
-            ORDER BY sync_version ASC, user_id ASC
-            LIMIT $3
-            "#,
-        )
-        .bind(&ids)
-        .bind(since_version as i64)
+        let ids: Vec<i64> = user_ids.iter().map(|i| *i as i64).collect();
+        let rows = sqlx::query_as::<_, CasdoorUserRow>(&format!(
+            r#"SELECT {COLUMNS} FROM "user"
+            WHERE user_id=ANY($1) AND sync_version>$2 ORDER BY sync_version,user_id LIMIT $3"#
+        ))
+        .bind(ids)
+        .bind(since as i64)
         .bind(limit.clamp(1, 200) as i64)
         .fetch_all(self.pool.as_ref())
         .await
-        .map_err(|e| {
-            DatabaseError::Database(format!("Failed to query related users since: {}", e))
-        })?;
-
-        Ok(rows
-            .into_iter()
-            .map(|r| RelatedUserSyncEntry {
-                sync_version: r.sync_version as u64,
-                user: User::from_db_row(
-                    r.user_id,
-                    r.username,
-                    r.password_hash,
-                    r.phone,
-                    r.email,
-                    r.display_name,
-                    r.avatar_url,
-                    r.user_type.unwrap_or(0),
-                    r.status.unwrap_or(0),
-                    r.privacy_settings
-                        .unwrap_or(serde_json::Value::Object(serde_json::Map::new())),
-                    r.created_at,
-                    r.updated_at,
-                    r.last_active_at,
-                    r.business_system_id,
-                ),
+        .map_err(db_error)?;
+        rows.into_iter()
+            .map(|r| {
+                let sync_version = r.sync_version as u64;
+                Ok(RelatedUserSyncEntry {
+                    user: r.try_into()?,
+                    sync_version,
+                })
             })
-            .collect())
+            .collect()
     }
-
-    /// 获取所有用户（分页，管理 API）。`user_type=Some(n)` 时按 user_type 过滤。
     pub async fn find_all_paginated(
         &self,
         page: u32,
         page_size: u32,
         user_type: Option<i16>,
     ) -> Result<(Vec<User>, u32), DatabaseError> {
-        let offset = (page - 1) * page_size;
-
-        #[derive(sqlx::FromRow)]
-        struct UserRow {
-            user_id: i64,
-            username: Option<String>,
-            password_hash: Option<String>,
-            phone: Option<String>,
-            email: Option<String>,
-            display_name: Option<String>,
-            avatar_url: Option<String>,
-            user_type: Option<i16>,
-            status: Option<i16>,
-            privacy_settings: Option<serde_json::Value>,
-            created_at: i64,
-            updated_at: i64,
-            last_active_at: Option<i64>,
-            business_system_id: Option<String>,
-        }
-
-        // user_type 可选过滤；不传时返回所有 type。SQL 用 ($3::int2 IS NULL OR user_type = $3) 简化分支。
-        let rows = sqlx::query_as::<_, UserRow>(
-            r#"
-            SELECT
-                user_id,
-                username,
-                password_hash,
-                phone,
-                email,
-                display_name,
-                avatar_url,
-                user_type,
-                status,
-                privacy_settings,
-                created_at,
-                updated_at,
-                last_active_at,
-                business_system_id
-            FROM privchat_users
-            WHERE ($3::int2 IS NULL OR user_type = $3)
-            ORDER BY created_at DESC
-            LIMIT $1 OFFSET $2
-            "#,
-        )
-        .bind(page_size as i64)
-        .bind(offset as i64)
-        .bind(user_type)
-        .fetch_all(self.pool.as_ref())
-        .await
-        .map_err(|e| DatabaseError::Database(format!("Failed to query users: {}", e)))?;
-
-        let users: Vec<User> = rows
-            .into_iter()
-            .map(|r| {
-                User::from_db_row(
-                    r.user_id,
-                    r.username,
-                    r.password_hash,
-                    r.phone,
-                    r.email,
-                    r.display_name,
-                    r.avatar_url,
-                    r.user_type.unwrap_or(0),
-                    r.status.unwrap_or(0),
-                    r.privacy_settings
-                        .unwrap_or(serde_json::Value::Object(serde_json::Map::new())),
-                    r.created_at,
-                    r.updated_at,
-                    r.last_active_at,
-                    r.business_system_id,
-                )
-            })
-            .collect();
-
-        // 统计总数（与过滤条件一致）
-        let total_result: (i64,) = sqlx::query_as(
-            "SELECT COUNT(*) FROM privchat_users WHERE ($1::int2 IS NULL OR user_type = $1)",
+        let size = page_size.clamp(1, 200);
+        let offset = u64::from(page.saturating_sub(1)) * u64::from(size);
+        let rows=sqlx::query_as::<_,CasdoorUserRow>(&format!(r#"SELECT {COLUMNS} FROM "user"
+            WHERE ($3::smallint IS NULL OR user_type=$3)
+            ORDER BY COALESCE(public.privchat_casdoor_millis(created_time),0) DESC,user_id LIMIT $1 OFFSET $2"#))
+            .bind(size as i64).bind(offset as i64).bind(user_type).fetch_all(self.pool.as_ref()).await.map_err(db_error)?;
+        let count: i64 = sqlx::query_scalar(
+            r#"SELECT count(*) FROM "user" WHERE ($1::smallint IS NULL OR user_type=$1)"#,
         )
         .bind(user_type)
         .fetch_one(self.pool.as_ref())
         .await
-        .map_err(|e| DatabaseError::Database(format!("Failed to count users: {}", e)))?;
-
-        let total = total_result.0 as u32;
-
-        Ok((users, total))
+        .map_err(db_error)?;
+        Ok((
+            rows.into_iter()
+                .map(User::try_from)
+                .collect::<Result<_, _>>()?,
+            count as u32,
+        ))
     }
-
-    /// 获取所有用户
     pub async fn find_all(&self) -> Result<Vec<User>, DatabaseError> {
-        #[derive(sqlx::FromRow)]
-        struct UserRow {
-            user_id: i64,
-            username: Option<String>,
-            password_hash: Option<String>,
-            phone: Option<String>,
-            email: Option<String>,
-            display_name: Option<String>,
-            avatar_url: Option<String>,
-            user_type: Option<i16>,
-            status: Option<i16>,
-            privacy_settings: Option<serde_json::Value>,
-            created_at: i64,
-            updated_at: i64,
-            last_active_at: Option<i64>,
-            business_system_id: Option<String>,
-        }
-
-        let rows = sqlx::query_as::<_, UserRow>(
-            r#"
-            SELECT 
-                user_id,
-                username,
-                password_hash,
-                phone,
-                email,
-                display_name,
-                avatar_url,
-                user_type,
-                status,
-                privacy_settings,
-                created_at,
-                updated_at,
-                last_active_at,
-                business_system_id
-            FROM privchat_users
-            ORDER BY created_at DESC
-            "#,
-        )
+        let rows = sqlx::query_as::<_, CasdoorUserRow>(&format!(
+            r#"SELECT {COLUMNS} FROM "user" ORDER BY user_id"#
+        ))
         .fetch_all(self.pool.as_ref())
         .await
-        .map_err(|e| DatabaseError::Database(format!("Failed to query users: {}", e)))?;
-
-        Ok(rows
-            .into_iter()
-            .map(|r| {
-                User::from_db_row(
-                    r.user_id,
-                    r.username,
-                    r.password_hash,
-                    r.phone,
-                    r.email,
-                    r.display_name,
-                    r.avatar_url,
-                    r.user_type.unwrap_or(0),
-                    r.status.unwrap_or(0),
-                    r.privacy_settings
-                        .unwrap_or(serde_json::Value::Object(serde_json::Map::new())),
-                    r.created_at,
-                    r.updated_at,
-                    r.last_active_at,
-                    r.business_system_id,
-                )
-            })
-            .collect())
+        .map_err(db_error)?;
+        rows.into_iter().map(User::try_from).collect()
     }
-
-    /// 搜索用户
     pub async fn search(&self, query: &str) -> Result<Vec<User>, DatabaseError> {
-        let search_pattern = format!("%{}%", query);
-
-        #[derive(sqlx::FromRow)]
-        struct UserRow {
-            user_id: i64,
-            username: Option<String>,
-            password_hash: Option<String>,
-            phone: Option<String>,
-            email: Option<String>,
-            display_name: Option<String>,
-            avatar_url: Option<String>,
-            user_type: Option<i16>,
-            status: Option<i16>,
-            privacy_settings: Option<serde_json::Value>,
-            created_at: i64,
-            updated_at: i64,
-            last_active_at: Option<i64>,
-            business_system_id: Option<String>,
-        }
-
-        let rows = sqlx::query_as::<_, UserRow>(
-            r#"
-            SELECT 
-                user_id,
-                username,
-                password_hash,
-                phone,
-                email,
-                display_name,
-                avatar_url,
-                user_type,
-                status,
-                privacy_settings,
-                created_at,
-                updated_at,
-                last_active_at,
-                business_system_id
-            FROM privchat_users
-            WHERE 
-                LOWER(username) LIKE LOWER($1)
-                OR LOWER(display_name) LIKE LOWER($1)
-            ORDER BY created_at DESC
-            LIMIT 50
-            "#,
-        )
-        .bind(search_pattern)
+        let rows = sqlx::query_as::<_, CasdoorUserRow>(&format!(
+            r#"SELECT {COLUMNS} FROM "user" WHERE
+            NOT COALESCE(is_forbidden,false) AND NOT COALESCE(is_deleted,false)
+            AND (name ILIKE $1 OR display_name ILIKE $1 OR email ILIKE $1 OR phone ILIKE $1)
+            ORDER BY user_id LIMIT 50"#
+        ))
+        .bind(format!("%{query}%"))
         .fetch_all(self.pool.as_ref())
         .await
-        .map_err(|e| DatabaseError::Database(format!("Failed to search users: {}", e)))?;
-
-        Ok(rows
-            .into_iter()
-            .map(|r| {
-                User::from_db_row(
-                    r.user_id,
-                    r.username,
-                    r.password_hash,
-                    r.phone,
-                    r.email,
-                    r.display_name,
-                    r.avatar_url,
-                    r.user_type.unwrap_or(0),
-                    r.status.unwrap_or(0),
-                    r.privacy_settings
-                        .unwrap_or(serde_json::Value::Object(serde_json::Map::new())),
-                    r.created_at,
-                    r.updated_at,
-                    r.last_active_at,
-                    r.business_system_id,
-                )
-            })
-            .collect())
+        .map_err(db_error)?;
+        rows.into_iter().map(User::try_from).collect()
     }
-
-    /// 获取用户数量
     pub async fn count(&self) -> Result<usize, DatabaseError> {
-        let row: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM privchat_users")
+        let n: i64 = sqlx::query_scalar(r#"SELECT count(*) FROM "user""#)
             .fetch_one(self.pool.as_ref())
             .await
-            .map_err(|e| DatabaseError::Database(format!("Failed to count users: {}", e)))?;
-
-        Ok(row.0 as usize)
+            .map_err(db_error)?;
+        Ok(n as usize)
     }
-
-    /// 检查用户是否存在
     pub async fn exists(&self, user_id: u64) -> Result<bool, DatabaseError> {
-        let row: Option<(i32,)> = sqlx::query_as("SELECT 1 FROM privchat_users WHERE user_id = $1")
+        sqlx::query_scalar(r#"SELECT EXISTS(SELECT 1 FROM "user" WHERE user_id=$1)"#)
             .bind(user_id as i64)
-            .fetch_optional(self.pool.as_ref())
+            .fetch_one(self.pool.as_ref())
             .await
-            .map_err(|e| {
-                DatabaseError::Database(format!("Failed to check user existence: {}", e))
-            })?;
-
-        Ok(row.is_some())
+            .map_err(db_error)
     }
-
-    /// 删除用户（管理 API）
-    ///
-    /// 注意：这里使用软删除，将用户状态设置为禁用
     pub async fn delete(&self, user_id: u64) -> Result<(), DatabaseError> {
-        // 使用软删除：将用户状态设置为禁用（status = 2）
-        sqlx::query!(
-            r#"
-            UPDATE privchat_users
-            SET status = 2, updated_at = $1
-            WHERE user_id = $2
-            "#,
-            chrono::Utc::now().timestamp_millis(),
-            user_id as i64,
-        )
-        .execute(self.pool.as_ref())
-        .await
-        .map_err(|e| DatabaseError::Database(format!("Failed to delete user: {}", e)))?;
-
+        sqlx::query(r#"UPDATE "user" SET is_deleted=true,updated_time=$2 WHERE user_id=$1"#)
+            .bind(user_id as i64)
+            .bind(Utc::now().to_rfc3339())
+            .execute(self.pool.as_ref())
+            .await
+            .map_err(db_error)?;
         Ok(())
     }
 }

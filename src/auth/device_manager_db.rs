@@ -54,7 +54,7 @@ impl DeviceManagerDb {
     /// 检查：
     /// 1. 设备是否存在
     /// 2. 会话状态是否可用
-    /// 3. Token 版本是否匹配（使用 < 比较）
+    /// 3. Token 版本与数据库版本完全一致
     pub async fn verify_device_session(
         &self,
         user_id: u64,
@@ -64,23 +64,29 @@ impl DeviceManagerDb {
         let device_uuid = parse_device_id(device_id)?;
 
         // 查询设备状态和版本
-        let device = sqlx::query!(
+        let device = sqlx::query_as::<_, (i64, i16, bool)>(
             r#"
-            SELECT 
-                session_version,
-                session_state as "session_state: i16"
-            FROM privchat_devices
-            WHERE user_id = $1 AND device_id = $2
+            SELECT d.session_version, d.session_state, NOT COALESCE(u.is_forbidden,false) AND NOT COALESCE(u.is_deleted,false)
+            FROM privchat_devices d JOIN "user" u ON u.user_id=d.user_id
+            WHERE d.user_id = $1 AND d.device_id = $2
             "#,
-            user_id as i64,
-            device_uuid,
         )
+        .bind(user_id as i64)
+        .bind(device_uuid)
         .fetch_optional(&*self.db_pool)
         .await
         .map_err(|e| ServerError::Database(format!("查询设备失败: {}", e)))?;
 
         let device = match device {
-            Some(d) => d,
+            Some((session_version, session_state, active)) => {
+                if !active {
+                    return Ok(SessionVerifyResult::SessionInactive {
+                        state: SessionState::Revoked,
+                        message: "Account is forbidden or deleted".into(),
+                    });
+                }
+                (session_version, session_state)
+            },
             None => {
                 debug!("设备不存在: user={}, device={}", user_id, device_id);
                 return Ok(SessionVerifyResult::DeviceNotFound);
@@ -88,7 +94,7 @@ impl DeviceManagerDb {
         };
 
         // 转换会话状态：DB 中的非法 smallint 必须显式拒绝，不能 transmute 成 enum。
-        let session_state = match SessionState::try_from(device.session_state) {
+        let session_state = match SessionState::try_from(device.1) {
             Ok(state) => state,
             Err(raw_state) => {
                 warn!(
@@ -114,26 +120,26 @@ impl DeviceManagerDb {
             });
         }
 
-        // 检查会话版本（注意：是 < 而不是 !=）
-        if token_session_version < device.session_version {
+        // 也拒绝来自未来版本的凭证，避免绕过数据库撤销状态。
+        if token_session_version != device.0 {
             warn!(
                 "Token 版本过期: user={}, device={}, token_v={}, current_v={}",
-                user_id, device_id, token_session_version, device.session_version
+                user_id, device_id, token_session_version, device.0
             );
             return Ok(SessionVerifyResult::VersionMismatch {
                 token_version: token_session_version,
-                current_version: device.session_version,
+                current_version: device.0,
             });
         }
 
         // ✅ 验证通过
         debug!(
             "✅ 设备会话验证通过: user={}, device={}, version={}",
-            user_id, device_id, device.session_version
+            user_id, device_id, device.0
         );
 
         Ok(SessionVerifyResult::Valid {
-            session_version: device.session_version,
+            session_version: device.0,
         })
     }
 

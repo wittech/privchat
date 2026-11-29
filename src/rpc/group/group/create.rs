@@ -118,7 +118,7 @@ pub async fn handle(
                     user.phone = profile.phone.clone();
                     user.email = profile.email.clone();
                     user.display_name = Some(profile.nickname.clone());
-                    user.avatar_url = profile.avatar_url.clone();
+                    user.avatar = profile.avatar_url.clone();
 
                     if let Err(e) = services.user_repository.create(&user).await {
                         tracing::error!("❌ 创建用户失败: {}", e);
@@ -276,7 +276,7 @@ pub async fn handle(
                                 .await
                                 .ok()
                                 .flatten()
-                                .and_then(|u| u.display_name.or(u.username))
+                                .and_then(|u| u.display_name.or(u.name))
                                 .unwrap_or_else(|| uid.to_string())
                         }
 

@@ -55,7 +55,7 @@ async fn cleanup(pool: &sqlx::PgPool) {
         .expect("clean uploads");
     for uid in [OWNER, OTHER] {
         sqlx::query(
-            "INSERT INTO privchat_users (user_id, username, display_name, qr_key) \
+            "INSERT INTO \"user\" (user_id, name, display_name, qr_key) \
              VALUES ($1, $2, $2, $3) ON CONFLICT (user_id) DO NOTHING",
         )
         .bind(uid)
@@ -951,7 +951,7 @@ async fn dropping_one_reference_keeps_the_object_claimable() {
     // 第三个用户仍能按摘要命中它，并拿到**自己**的元数据。
     const THIRD: i64 = 9_980_031;
     sqlx::query(
-        "INSERT INTO privchat_users (user_id, username, display_name, qr_key) \
+        "INSERT INTO \"user\" (user_id, name, display_name, qr_key) \
          VALUES ($1, 'dedup_third', 'dedup_third', $2) ON CONFLICT (user_id) DO NOTHING",
     )
     .bind(THIRD)
@@ -1018,8 +1018,7 @@ async fn a_claimer_is_authorized_against_the_record_they_can_actually_read() {
 
     const CHARLIE: i64 = 9_980_021;
     sqlx::query(
-        "INSERT INTO privchat_users (user_id, username, display_name, qr_key)
-         VALUES ($1, 'dd_charlie', 'dd_charlie', 'dgc9980021')
+        "INSERT INTO \"user\" (owner, id, user_id, name, display_name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, 'dd_charlie', 'dd_charlie', 'dgc9980021')
          ON CONFLICT (user_id) DO NOTHING",
     )
     .bind(CHARLIE)
@@ -1281,8 +1280,7 @@ async fn direct_and_group_members_are_authorized_without_participant_rows() {
         (DIRECT_HOST, "dd_owner"),
     ] {
         sqlx::query(
-            "INSERT INTO privchat_users (user_id, username, display_name, qr_key)
-             VALUES ($1, $2, $2, $3) ON CONFLICT (user_id) DO NOTHING",
+            "INSERT INTO \"user\" (owner, id, user_id, name, display_name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, $2, $2, $3) ON CONFLICT (user_id) DO NOTHING",
         )
         .bind(uid)
         .bind(name)

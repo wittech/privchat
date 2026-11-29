@@ -28,9 +28,9 @@ async fn seed(group: i64) -> sqlx::PgPool {
         .await
         .expect("real PostgreSQL connection");
     cleanup(&pool, group).await;
-    sqlx::query("INSERT INTO privchat_users(user_id,username,qr_key) VALUES(1,'system','rename-system') ON CONFLICT(user_id) DO NOTHING").execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO \"user\" (owner, id, user_id, name, qr_key) VALUES ('privchat', gen_random_uuid()::text, 1, 'system', 'rename-system') ON CONFLICT(user_id) DO NOTHING").execute(&pool).await.unwrap();
     for user in [group + 1, group + 2, group + 3] {
-        sqlx::query("INSERT INTO privchat_users (user_id, username, qr_key) VALUES ($1,$2,$2)")
+        sqlx::query("INSERT INTO \"user\" (owner, id, user_id, name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, $2, $2)")
             .bind(user)
             .bind(format!("rn{user}"))
             .execute(&pool)
@@ -91,7 +91,7 @@ async fn cleanup(pool: &sqlx::PgPool, group: i64) {
         .await
         .unwrap();
     for user in [group + 1, group + 2, group + 3] {
-        sqlx::query("DELETE FROM privchat_users WHERE user_id=$1")
+        sqlx::query("DELETE FROM \"user\" WHERE user_id=$1")
             .bind(user)
             .execute(pool)
             .await

@@ -12,9 +12,8 @@ async fn pool() -> Option<sqlx::PgPool> {
 
 async fn seed_user(p: &sqlx::PgPool, user_id: i64, username: &str) {
     sqlx::query(
-        "INSERT INTO privchat_users (user_id, username, qr_key, created_at, updated_at)
-         VALUES ($1, $2, 'qr-' || $1::text, 0, 0)
-         ON CONFLICT (user_id) DO UPDATE SET username = EXCLUDED.username, display_name = NULL",
+        "INSERT INTO \"user\" (owner, id, user_id, name, qr_key, created_time, updated_time) VALUES ('privchat', gen_random_uuid()::text, $1, $2, 'qr-' || $1::text, '1970-01-01T00:00:00Z', '1970-01-01T00:00:00Z')
+         ON CONFLICT (user_id) DO UPDATE SET name = EXCLUDED.name, display_name = NULL",
     )
     .bind(user_id)
     .bind(username)
@@ -24,7 +23,7 @@ async fn seed_user(p: &sqlx::PgPool, user_id: i64, username: &str) {
 }
 
 async fn read(p: &sqlx::PgPool, user_id: i64) -> (Option<String>, i64) {
-    let row = sqlx::query("SELECT display_name, sync_version FROM privchat_users WHERE user_id = $1")
+    let row = sqlx::query("SELECT display_name, sync_version FROM \"user\" WHERE user_id = $1")
         .bind(user_id)
         .fetch_one(p)
         .await
@@ -76,14 +75,14 @@ async fn clearing_the_nickname_keeps_the_username() {
         .await
         .expect("clear");
 
-    let row = sqlx::query("SELECT username, display_name FROM privchat_users WHERE user_id = $1")
+    let row = sqlx::query("SELECT name, display_name FROM \"user\" WHERE user_id = $1")
         .bind(user_id)
         .fetch_one(&p)
         .await
         .expect("read");
     assert_eq!(row.get::<Option<String>, _>("display_name"), None);
     assert_eq!(
-        row.get::<Option<String>, _>("username"),
+        row.get::<Option<String>, _>("name"),
         Some("selfprofile2".to_string()),
         "清昵称不得动用户名——那是登录凭证"
     );
@@ -112,18 +111,82 @@ async fn updating_only_the_avatar_leaves_the_nickname_alone() {
         .await
         .expect("set avatar");
 
-    let row =
-        sqlx::query("SELECT display_name, avatar_url FROM privchat_users WHERE user_id = $1")
-            .bind(user_id)
-            .fetch_one(&p)
-            .await
-            .expect("read");
+    let row = sqlx::query("SELECT display_name, avatar FROM \"user\" WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_one(&p)
+        .await
+        .expect("read");
     assert_eq!(
         row.get::<Option<String>, _>("display_name"),
         Some("保留我".to_string())
     );
     assert_eq!(
-        row.get::<Option<String>, _>("avatar_url"),
+        row.get::<Option<String>, _>("avatar"),
         Some("https://example.com/a.png".to_string())
     );
+}
+
+#[tokio::test]
+async fn a_waiting_profile_write_cannot_undo_a_concurrent_casdoor_ban() {
+    let Some(p) = pool().await else { return };
+    let user_id = 910_004i64;
+    seed_user(&p, user_id, "selfprofile4").await;
+    sqlx::query("UPDATE \"user\" SET is_forbidden=false WHERE user_id=$1")
+        .bind(user_id)
+        .execute(&p)
+        .await
+        .unwrap();
+    let mut tx = p.begin().await.unwrap();
+    sqlx::query("SELECT user_id FROM \"user\" WHERE user_id=$1 FOR UPDATE")
+        .bind(user_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let service = privchat::service::UserService::new(std::sync::Arc::new(
+        privchat::repository::UserRepository::new(std::sync::Arc::new(p.clone())),
+    ));
+    let update = tokio::spawn(async move {
+        service
+            .update_own_profile(user_id as u64, Some("新昵称".into()), None)
+            .await
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                 AND pid<>pg_backend_pid() AND wait_event_type='Lock'
+                 AND query LIKE '%UPDATE \"user\" SET%')",
+            )
+            .fetch_one(&p)
+            .await
+            .unwrap();
+            if waiting {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("profile writer must wait on the locked user row");
+    sqlx::query(
+        "UPDATE \"user\" SET is_forbidden=true,email='casdoor-new@example.com' WHERE user_id=$1",
+    )
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let updated = update.await.unwrap().unwrap();
+    assert!(
+        updated.is_forbidden,
+        "profile update must preserve the Casdoor ban"
+    );
+    assert_eq!(updated.email.as_deref(), Some("casdoor-new@example.com"));
+    assert_eq!(updated.display_name.as_deref(), Some("新昵称"));
+    let forbidden: bool = sqlx::query_scalar("SELECT is_forbidden FROM \"user\" WHERE user_id=$1")
+        .bind(user_id)
+        .fetch_one(&p)
+        .await
+        .unwrap();
+    assert!(forbidden);
 }

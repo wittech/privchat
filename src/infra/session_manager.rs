@@ -17,10 +17,12 @@
 
 use crate::auth::UnifiedTokenClaims;
 use chrono::{DateTime, Duration, Utc};
+use dashmap::DashMap;
 use msgtrans::SessionId;
-use std::collections::HashMap;
-use std::sync::Arc;
-use tokio::sync::RwLock;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 /// 会话信息
 #[derive(Clone, Debug)]
@@ -48,7 +50,8 @@ pub struct SessionInfo {
 #[derive(Clone)]
 pub struct SessionManager {
     /// 会话映射：session_id -> SessionInfo
-    sessions: Arc<RwLock<HashMap<SessionId, SessionInfo>>>,
+    sessions: Arc<DashMap<SessionId, SessionInfo>>,
+    directory_available: Arc<AtomicBool>,
     /// 会话超时时间
     session_timeout: Duration,
 }
@@ -60,7 +63,8 @@ impl SessionManager {
     /// - session_timeout_hours: 会话超时时间（小时）
     pub fn new(session_timeout_hours: i64) -> Self {
         Self {
-            sessions: Arc::new(RwLock::new(HashMap::new())),
+            sessions: Arc::new(DashMap::new()),
+            directory_available: Arc::new(AtomicBool::new(true)),
             session_timeout: Duration::hours(session_timeout_hours),
         }
     }
@@ -85,7 +89,7 @@ impl SessionManager {
             ready_for_push: false, // AUTH 后默认未 READY
         };
 
-        self.sessions.write().await.insert(session_id.clone(), info);
+        self.sessions.insert(session_id.clone(), info);
 
         tracing::info!(
             "✅ 会话绑定成功: session={}, user={}, device={}, client_pts=0",
@@ -97,7 +101,7 @@ impl SessionManager {
 
     /// 更新客户端的 client_pts（推送离线消息后调用）
     pub async fn update_client_pts(&self, session_id: &SessionId, client_pts: u64) {
-        if let Some(info) = self.sessions.write().await.get_mut(session_id) {
+        if let Some(mut info) = self.sessions.get_mut(session_id) {
             info.client_pts = client_pts;
             info.last_active_at = Utc::now();
         }
@@ -105,11 +109,7 @@ impl SessionManager {
 
     /// 获取客户端的 client_pts
     pub async fn get_client_pts(&self, session_id: &SessionId) -> Option<u64> {
-        self.sessions
-            .read()
-            .await
-            .get(session_id)
-            .map(|info| info.client_pts)
+        self.sessions.get(session_id).map(|info| info.client_pts)
     }
 
     /// 标记会话已 READY（幂等）
@@ -118,7 +118,7 @@ impl SessionManager {
     /// - true: 首次从 not-ready 转为 ready
     /// - false: 原本已经 ready 或 session 不存在
     pub async fn mark_ready_for_push(&self, session_id: &SessionId) -> bool {
-        if let Some(info) = self.sessions.write().await.get_mut(session_id) {
+        if let Some(mut info) = self.sessions.get_mut(session_id) {
             let transitioned = !info.ready_for_push;
             info.ready_for_push = true;
             info.last_active_at = Utc::now();
@@ -130,11 +130,12 @@ impl SessionManager {
 
     /// 检查会话是否已 READY
     pub async fn is_ready_for_push(&self, session_id: &SessionId) -> bool {
+        if !self.directory_available.load(Ordering::Acquire) {
+            return false;
+        }
         self.sessions
-            .read()
-            .await
             .get(session_id)
-            .map(|info| info.ready_for_push)
+            .map(|info| info.ready_for_push && info.jwt_claims.exp > Utc::now().timestamp())
             .unwrap_or(false)
     }
 
@@ -146,21 +147,31 @@ impl SessionManager {
     /// - Some(user_id) - 会话已认证
     /// - None - 会话未认证或不存在
     pub async fn get_user_id(&self, session_id: &SessionId) -> Option<String> {
-        let sessions = self.sessions.read().await;
-        sessions.get(session_id).map(|info| info.user_id.clone())
+        if !self.directory_available.load(Ordering::Acquire) {
+            return None;
+        }
+        self.sessions
+            .get(session_id)
+            .filter(|info| info.jwt_claims.exp > Utc::now().timestamp())
+            .map(|info| info.user_id.clone())
     }
 
     /// 获取完整会话信息
     pub async fn get_session_info(&self, session_id: &SessionId) -> Option<SessionInfo> {
-        let sessions = self.sessions.read().await;
-        sessions.get(session_id).cloned()
+        if !self.directory_available.load(Ordering::Acquire) {
+            return None;
+        }
+        self.sessions
+            .get(session_id)
+            .filter(|info| info.jwt_claims.exp > Utc::now().timestamp())
+            .map(|entry| entry.value().clone())
     }
 
     /// 更新活跃时间
     ///
     /// 在每次请求时调用，用于会话保活
     pub async fn update_active_time(&self, session_id: &SessionId) {
-        if let Some(info) = self.sessions.write().await.get_mut(session_id) {
+        if let Some(mut info) = self.sessions.get_mut(session_id) {
             info.last_active_at = Utc::now();
         }
     }
@@ -169,7 +180,7 @@ impl SessionManager {
     ///
     /// 在用户断开连接或登出时调用
     pub async fn unbind_session(&self, session_id: &SessionId) {
-        if let Some(info) = self.sessions.write().await.remove(session_id) {
+        if let Some((_, info)) = self.sessions.remove(session_id) {
             tracing::info!(
                 "🔓 会话解绑: session={}, user={}, device={}",
                 session_id,
@@ -184,15 +195,13 @@ impl SessionManager {
     /// 定期调用，清理长时间未活跃的会话
     pub async fn cleanup_expired_sessions(&self) -> usize {
         let now = Utc::now();
-        let mut sessions = self.sessions.write().await;
-
-        let before_count = sessions.len();
-
-        sessions.retain(|session_id, info| {
+        let mut cleaned = 0;
+        self.sessions.retain(|session_id, info| {
             let elapsed = now.signed_duration_since(info.last_active_at);
-            let expired = elapsed > self.session_timeout;
+            let expired = elapsed > self.session_timeout || info.jwt_claims.exp <= now.timestamp();
 
             if expired {
+                cleaned += 1;
                 tracing::info!(
                     "🧹 清理过期会话: session={}, user={}, inactive_for={}h",
                     session_id,
@@ -203,8 +212,6 @@ impl SessionManager {
 
             !expired
         });
-
-        let cleaned = before_count - sessions.len();
 
         if cleaned > 0 {
             tracing::info!("🧹 会话清理完成: 清理了 {} 个过期会话", cleaned);
@@ -218,30 +225,36 @@ impl SessionManager {
     /// 用于设备管理，查看用户在哪些设备上登录
     pub async fn list_user_sessions(&self, user_id: u64) -> Vec<(SessionId, SessionInfo)> {
         self.sessions
-            .read()
-            .await
             .iter()
-            .filter(|(_, info)| {
+            .filter(|entry| {
+                let info = entry.value();
                 info.user_id
                     .parse::<u64>()
                     .map(|id| id == user_id)
                     .unwrap_or(false)
             })
-            .map(|(sid, info)| (sid.clone(), info.clone()))
+            .map(|entry| (entry.key().clone(), entry.value().clone()))
             .collect()
     }
 
     /// 获取会话总数
+    pub async fn clear_all_sessions(&self) {
+        self.sessions.clear();
+    }
+
+    pub fn set_directory_available(&self, available: bool) {
+        self.directory_available.store(available, Ordering::Release);
+    }
+
     pub async fn session_count(&self) -> usize {
-        self.sessions.read().await.len()
+        self.sessions.len()
     }
 
     /// 获取在线用户数
     pub async fn online_user_count(&self) -> usize {
-        let sessions = self.sessions.read().await;
         let mut users = std::collections::HashSet::new();
-        for info in sessions.values() {
-            users.insert(&info.user_id);
+        for info in self.sessions.iter() {
+            users.insert(info.user_id.clone());
         }
         users.len()
     }
@@ -251,6 +264,80 @@ impl SessionManager {
 mod tests {
     use super::*;
     use crate::auth::UnifiedTokenClaims;
+
+    #[tokio::test]
+    async fn expired_tokens_cannot_keep_a_session_authorized_or_ready() {
+        let manager = SessionManager::new(24);
+        let id = SessionId::new(99);
+        let mut claims = create_test_claims(1001, "device-1");
+        claims.exp = Utc::now().timestamp() - 1;
+        manager
+            .bind_session(id.clone(), "1001".into(), "device-1".into(), claims)
+            .await;
+        manager.mark_ready_for_push(&id).await;
+        manager.update_active_time(&id).await;
+        assert!(manager.get_user_id(&id).await.is_none());
+        assert!(manager.get_session_info(&id).await.is_none());
+        assert!(!manager.is_ready_for_push(&id).await);
+        assert_eq!(manager.cleanup_expired_sessions().await, 1);
+    }
+
+    #[tokio::test]
+    async fn directory_outage_denies_bound_sessions_until_they_reauthenticate() {
+        let manager = SessionManager::new(24);
+        let id = SessionId::new(98);
+        manager
+            .bind_session(
+                id.clone(),
+                "1001".into(),
+                "device".into(),
+                create_test_claims(1001, "device"),
+            )
+            .await;
+        manager.mark_ready_for_push(&id).await;
+        manager.set_directory_available(false);
+        assert!(manager.get_user_id(&id).await.is_none());
+        assert!(manager.get_session_info(&id).await.is_none());
+        assert!(!manager.is_ready_for_push(&id).await);
+        manager.clear_all_sessions().await;
+        manager.set_directory_available(true);
+        assert!(manager.get_session_info(&id).await.is_none());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_session_updates_keep_their_own_state() {
+        let manager = SessionManager::new(24);
+        let mut tasks = tokio::task::JoinSet::new();
+        for i in 1..=256 {
+            let manager = manager.clone();
+            tasks.spawn(async move {
+                let id = SessionId::new(i);
+                manager
+                    .bind_session(
+                        id.clone(),
+                        i.to_string(),
+                        "device".into(),
+                        create_test_claims(i as u64, "device"),
+                    )
+                    .await;
+                for pts in 1..=32 {
+                    manager.update_client_pts(&id, pts).await;
+                    manager.update_active_time(&id).await;
+                    assert_eq!(manager.get_user_id(&id).await, Some(i.to_string()));
+                }
+                assert_eq!(manager.get_client_pts(&id).await, Some(32));
+                assert!(manager.mark_ready_for_push(&id).await);
+                assert!(!manager.mark_ready_for_push(&id).await);
+            });
+        }
+        while let Some(result) = tasks.join_next().await {
+            result.unwrap();
+        }
+        assert_eq!(manager.session_count().await, 256);
+        assert_eq!(manager.online_user_count().await, 256);
+        manager.clear_all_sessions().await;
+        assert_eq!(manager.session_count().await, 0);
+    }
 
     fn create_test_claims(user_id: u64, device_id: &str) -> UnifiedTokenClaims {
         UnifiedTokenClaims {

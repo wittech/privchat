@@ -9,7 +9,7 @@ pub async fn guard_relationship_removal(
 ) -> Result<(), ServerError> {
     let db = |e| ServerError::Database(format!("assistant relationship guard: {e}"));
     let assistants: Vec<i64> = sqlx::query_scalar(
-        "SELECT user_id FROM privchat_users WHERE user_id IN ($1,$2) AND user_type=3 ORDER BY user_id")
+        "SELECT user_id FROM \"user\" WHERE user_id IN ($1,$2) AND user_type=3 ORDER BY user_id")
         .bind(a as i64).bind(b as i64).fetch_all(&mut **tx).await.map_err(db)?;
     for assistant in assistants {
         sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(assistant)
@@ -33,8 +33,8 @@ pub async fn owner_channel(
 ) -> Result<Option<u64>, sqlx::Error> {
     let row: Option<(i64,)> = sqlx::query_as(
         "SELECT c.channel_id FROM privchat_channels c
-         JOIN privchat_users o ON o.user_id=$1 AND o.user_type=0 AND o.status=0
-         JOIN privchat_users a ON a.user_id=$2 AND a.user_type=3 AND a.status=0
+         JOIN \"user\" o ON o.user_id=$1 AND o.user_type=0 AND (NOT COALESCE(o.is_forbidden,false) AND NOT COALESCE(o.is_deleted,false))
+         JOIN \"user\" a ON a.user_id=$2 AND a.user_type=3 AND (NOT COALESCE(a.is_forbidden,false) AND NOT COALESCE(a.is_deleted,false))
          WHERE c.channel_type=0 AND c.create_source=$3 AND c.create_source_id=($1::bigint)::text
          AND ((c.direct_user1_id=$1 AND c.direct_user2_id=$2) OR
               (c.direct_user1_id=$2 AND c.direct_user2_id=$1))",
@@ -91,10 +91,10 @@ pub async fn ensure(pool: &PgPool, owner: u64, assistant: u64) -> Result<(u64, b
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-    let users: Vec<(i64, i16, i16)> = sqlx::query_as(
-        "SELECT user_id,user_type,status FROM privchat_users WHERE user_id IN ($1,$2) ORDER BY user_id FOR UPDATE")
+    let users: Vec<(i64, i16, bool, bool)> = sqlx::query_as(
+        "SELECT user_id,user_type,COALESCE(is_forbidden,false),COALESCE(is_deleted,false) FROM \"user\" WHERE user_id IN ($1,$2) ORDER BY user_id FOR UPDATE")
         .bind(owner as i64).bind(assistant as i64).fetch_all(&mut *tx).await.map_err(db)?;
-    if !users.contains(&(owner as i64, 0, 0)) || !users.contains(&(assistant as i64, 3, 0)) {
+    if !users.contains(&(owner as i64, 0, false, false)) || !users.contains(&(assistant as i64, 3, false, false)) {
         return Err(ServerError::Authorization(
             "active human owner and type3 assistant required".into(),
         ));
@@ -103,7 +103,7 @@ pub async fn ensure(pool: &PgPool, owner: u64, assistant: u64) -> Result<(u64, b
         "SELECT c.channel_id,c.direct_user1_id,c.direct_user2_id FROM privchat_channels c
          WHERE c.channel_type=0 AND (c.direct_user1_id=$1 OR c.direct_user2_id=$1)
          AND NOT EXISTS (
-             SELECT 1 FROM privchat_users system_peer
+             SELECT 1 FROM \"user\" system_peer
              WHERE system_peer.user_type=1 AND c.create_source='system_login_notice'
              AND system_peer.user_id=CASE WHEN c.direct_user1_id=$1
                  THEN c.direct_user2_id ELSE c.direct_user1_id END

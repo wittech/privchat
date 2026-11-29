@@ -487,7 +487,7 @@ impl PrivacyService {
         user_id: u64,
     ) -> Result<UserPrivacySettings> {
         let row: Option<(serde_json::Value,)> =
-            sqlx::query_as("SELECT privacy_settings FROM privchat_users WHERE user_id = $1")
+            sqlx::query_as("SELECT privacy_settings FROM \"user\" WHERE user_id = $1")
                 .bind(user_id as i64)
                 .fetch_optional(self.channel_service.pool())
                 .await
@@ -555,9 +555,9 @@ impl PrivacyService {
             .map_err(|e| ServerError::Database(format!("开启隐私设置事务失败: {e}")))?;
 
         let updated: Option<(serde_json::Value,)> = sqlx::query_as(
-            "UPDATE privchat_users \
+            "UPDATE \"user\" \
              SET privacy_settings = COALESCE(privacy_settings, '{}'::jsonb) || $2::jsonb, \
-                 updated_at = now_millis() \
+                 updated_time = public.privchat_casdoor_time((extract(epoch FROM clock_timestamp())*1000)::bigint) \
              WHERE user_id = $1 \
              RETURNING privacy_settings",
         )
@@ -858,9 +858,8 @@ mod tests {
         let qr_key = generate_qr_key();
         let _ = sqlx::query(
             r#"
-            INSERT INTO privchat_users (user_id, username, display_name, qr_key)
-            VALUES ($1, $2, $2, $3)
-            ON CONFLICT (user_id) DO UPDATE SET username = EXCLUDED.username
+            INSERT INTO "user" (owner, id, user_id, name, display_name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, $2, $2, $3)
+            ON CONFLICT (user_id) DO UPDATE SET name = EXCLUDED.name
             "#,
         )
         .bind(user_id as i64)
@@ -881,7 +880,7 @@ mod tests {
             .execute(svc.channel_service.pool())
             .await;
         for u in users {
-            let _ = sqlx::query("DELETE FROM privchat_users WHERE user_id = $1")
+            let _ = sqlx::query("DELETE FROM \"user\" WHERE user_id = $1")
                 .bind(*u as i64)
                 .execute(svc.channel_service.pool())
                 .await;

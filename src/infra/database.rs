@@ -44,6 +44,15 @@ impl Database {
         database_url: &str,
         config: &DatabaseConfig,
     ) -> Result<Self, sqlx::Error> {
+        Self::new_with_user_table(database_url, config, "public.user").await
+    }
+
+    pub async fn new_with_user_table(database_url:&str, config:&DatabaseConfig, user_table:&str)
+        -> Result<Self,sqlx::Error> {
+        crate::auth::casdoor::quoted_user_table(user_table)
+            .map_err(|e|sqlx::Error::Configuration(e.into()))?;
+        let schema=user_table.split('.').next().unwrap();
+        let search_path=format!("\"{}\",public",schema);
         info!(
             "🔌 正在连接 PostgreSQL 数据库: {}, max_connections={}, min_connections={}, acquire_timeout={}s, statement_timeout={}ms",
             mask_database_url(database_url),
@@ -60,10 +69,13 @@ impl Database {
             .idle_timeout(Duration::from_secs(config.idle_timeout_seconds))
             .max_lifetime(Duration::from_secs(config.max_lifetime_seconds));
 
-        if config.statement_timeout_ms > 0 {
+        {
             let statement_timeout_ms = config.statement_timeout_ms;
             options = options.after_connect(move |conn, _meta| {
+                let search_path=search_path.clone();
                 Box::pin(async move {
+                    sqlx::query("SELECT set_config('search_path',$1,false)").bind(search_path)
+                        .execute(&mut *conn).await?;
                     let timeout = format!("{}ms", statement_timeout_ms);
                     sqlx::query("SELECT set_config('statement_timeout', $1, false)")
                         .bind(timeout)

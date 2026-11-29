@@ -145,7 +145,7 @@ pub struct GroupMemberItem {
     pub role: String,
     pub joined_at: Option<i64>,
     pub nickname: Option<String>,
-    /// JOIN privchat_users 带回的全局展示字段。
+    /// JOIN Casdoor user 带回的全局展示字段。
     pub username: Option<String>,
     pub display_name: Option<String>,
     pub avatar_url: Option<String>,

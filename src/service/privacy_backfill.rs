@@ -18,7 +18,7 @@
 //! 存量隐私设置回填：**Redis → DB**。
 //!
 //! 🔴 为什么需要这一步：`update_privacy_settings` 过去只写缓存，从不写
-//! `privchat_users.privacy_settings`。所以线上此刻「用户改过的隐私设置」
+//! `Casdoor user.privacy_settings`。所以线上此刻「用户改过的隐私设置」
 //! 只存在于 Redis 里。直接部署「DB 为真源」的版本，那些设置会在 Redis
 //! 过期或重启时**回落成默认值**——而默认是允许陌生人发消息。
 //!
@@ -31,7 +31,7 @@
 //!
 //! 幂等：DB 里已有的键**不被覆盖**（`patch || existing`，DB 侧优先），
 //! 只补 Redis 有、DB 没有的部分。重复跑**不产生副作用**——值没变就不 UPDATE，
-//! 因此不会触发 `privchat_users` 的 sync_version trigger 把用户重新推进增量同步。
+//! 因此不会触发 `Casdoor user` 的 sync_version trigger 把用户重新推进增量同步。
 
 use anyhow::{Context, Result};
 use sqlx::PgPool;
@@ -81,7 +81,7 @@ pub async fn backfill_from_entries(
         if dry_run {
             // dry-run 也要确认用户存在，否则「预演全绿、真跑一半用户不存在」。
             let exists: Option<(i64,)> =
-                sqlx::query_as("SELECT user_id FROM privchat_users WHERE user_id = $1")
+                sqlx::query_as("SELECT user_id FROM \"user\" WHERE user_id = $1")
                     .bind(user_id as i64)
                     .fetch_optional(pool)
                     .await
@@ -104,14 +104,14 @@ pub async fn backfill_from_entries(
         // （用户在新版本改的不被旧值盖掉），同时补齐 DB 缺的键。
         // 🔴 `WHERE ... IS DISTINCT FROM` 让重复执行**没有副作用**，而不只是结果相同。
         //
-        // `privchat_users` 上挂着 sync_version trigger：只要 UPDATE 命中行就会 bump 版本，
+        // `Casdoor user` 上挂着 sync_version trigger：只要 UPDATE 命中行就会 bump 版本，
         // 于是「再跑一遍确认一下」会把所有回填过的用户重新推进一轮增量同步。
         // 幂等的判据是不产生新的可观察效果，不是「JSON 比对下来一样」。
         //
         // 代价是 rows_affected=0 不再等于「用户不存在」，所以用 RETURNING 区分：
         // 有行返回 = 真写了；无行返回再查一次存在性。
         let written: Option<(i64,)> = sqlx::query_as(
-            "UPDATE privchat_users \
+            "UPDATE \"user\" \
              SET privacy_settings = $2::jsonb || COALESCE(privacy_settings, '{}'::jsonb) \
              WHERE user_id = $1 \
                AND privacy_settings IS DISTINCT FROM \
@@ -131,7 +131,7 @@ pub async fn backfill_from_entries(
 
         // 没写：要么本来就已是目标值（幂等命中），要么用户不存在。
         let exists: Option<(i64,)> =
-            sqlx::query_as("SELECT user_id FROM privchat_users WHERE user_id = $1")
+            sqlx::query_as("SELECT user_id FROM \"user\" WHERE user_id = $1")
                 .bind(user_id as i64)
                 .fetch_optional(pool)
                 .await

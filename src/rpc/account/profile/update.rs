@@ -15,7 +15,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::config::AccountMode;
 use crate::rpc::error::{RpcError, RpcResult};
 use crate::rpc::RpcServiceContext;
 use serde_json::{json, Value};
@@ -49,24 +48,12 @@ fn optional_str(body: &Value, key: &str) -> Option<String> {
         .map(|s| s.to_string())
 }
 
-/// 本人修改自己的资料（昵称 / 头像）。
-///
-/// 🔴 只有 BUILTIN 部署能用。
-///
-/// PLATFORM 部署里账号体系在 privchat-application，IM 侧的 `display_name` 只是它
-/// 异步镜像过来的副本。再开一个直写入口就有了两个写者：客户端这边刚写完，
-/// 下一次镜像同步又把它盖回去，用户看到昵称自己变回去，而两边日志都显示"成功"。
+/// 本人修改自己的 Casdoor 昵称 / 头像，直接写入唯一用户表。
 pub async fn handle(
     body: Value,
     services: RpcServiceContext,
     ctx: crate::rpc::RpcContext,
 ) -> RpcResult<Value> {
-    if services.config.account.mode != AccountMode::Builtin {
-        return Err(RpcError::forbidden(
-            "PLATFORM 模式下昵称与头像由平台账号系统管理，请调用平台资料接口",
-        ));
-    }
-
     // 身份来自会话，不从 body 读：body 里的 user_id 是客户端可控的。
     let user_id = crate::rpc::get_current_user_id(&ctx)?;
 
@@ -112,9 +99,9 @@ pub async fn handle(
 
     Ok(json!({
         "status": "success",
-        "user_id": updated.id.to_string(),
+        "user_id": updated.user_id.to_string(),
         "display_name": updated.display_name,
-        "avatar_url": updated.avatar_url,
+        "avatar_url": updated.avatar,
         "timestamp": chrono::Utc::now().timestamp_millis(),
     }))
 }

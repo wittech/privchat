@@ -23,7 +23,6 @@ pub mod call_service;
 pub mod attachment_authorization;
 pub mod attachment_verify;
 pub mod file_claim_service;
-pub mod auth_service;
 pub mod channel_service; // ChannelService 在这里
 pub mod committed_timeline_delivery_service;
 pub mod entity_invalidation_publisher;
@@ -92,7 +91,6 @@ pub mod delivery_tracker;
 
 pub use admin_service::AdminService;
 pub use approval_service::{ApprovalService, JoinMethod, JoinRequest, JoinRequestStatus};
-pub use auth_service::AuthService;
 pub use blacklist_service::{BlacklistEntry, BlacklistService};
 pub use channel_service::{
     ChannelService, ChannelServiceConfig, ChannelServiceStats, EnhancedChannelItem,
@@ -136,3 +134,4 @@ pub use user_service::{
     validate_phone_e164, CreateUserAdminParams, CreateUserOutcome, UpdateUserAdminParams,
     UserService,
 };
+pub mod casdoor_directory_watch;

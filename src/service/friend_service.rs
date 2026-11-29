@@ -757,7 +757,7 @@ impl FriendService {
             .map(|entry| {
                 let version = entry.sync_version;
                 let profile = crate::rpc::helpers::user_to_cached_profile(&entry.user);
-                (entry.user.id, (profile, version))
+                (entry.user.user_id, (profile, version))
             })
             .collect();
 
@@ -983,14 +983,13 @@ mod tests {
     }
 
     async fn ensure_user(pool: &PgPool, user_id: u64, username: &str) {
-        // QR_CODE_SPEC v1.3：privchat_users.qr_key NOT NULL，测试 helper 必须填值。
+        // QR_CODE_SPEC v1.3：Casdoor user.qr_key NOT NULL，测试 helper 必须填值。
         let qr_key = crate::rpc::qr::generate_qr_key();
         sqlx::query(
             r#"
-            INSERT INTO privchat_users (user_id, username, display_name, qr_key)
-            VALUES ($1, $2, $2, $3)
+            INSERT INTO "user" (owner, id, user_id, name, display_name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, $2, $2, $3)
             ON CONFLICT (user_id) DO UPDATE
-            SET username = EXCLUDED.username,
+            SET name = EXCLUDED.name,
                 display_name = EXCLUDED.display_name
             "#,
         )
@@ -1017,7 +1016,7 @@ mod tests {
     }
 
     async fn cleanup_user(pool: &PgPool, user_id: u64) {
-        let _ = sqlx::query("DELETE FROM privchat_users WHERE user_id = $1")
+        let _ = sqlx::query("DELETE FROM \"user\" WHERE user_id = $1")
             .bind(user_id as i64)
             .execute(pool)
             .await;

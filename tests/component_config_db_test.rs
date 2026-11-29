@@ -52,10 +52,11 @@ async fn managed_components_real_pg_http_runtime_and_replay() {
     privchat::migrate::apply_pending(&mut conn, |_| {})
         .await
         .unwrap();
+    common::prepare_native_users(&mut conn).await;
     drop(conn);
     let pool = PgPool::connect(&db.url()).await.unwrap();
     sqlx::query(
-        "INSERT INTO privchat_users(user_id,username,qr_key) VALUES(1,'cc1','cc1'),(2,'cc2','cc2')",
+        "INSERT INTO \"user\" (owner, id, user_id, name, qr_key) VALUES ('privchat', gen_random_uuid()::text, 1, 'cc1', 'cc1'),('privchat', gen_random_uuid()::text, 2, 'cc2', 'cc2')",
     )
     .execute(&pool)
     .await
@@ -503,6 +504,7 @@ async fn managed_disabled_blank_defaults_round_trip_and_enable_is_strict() {
     privchat::migrate::apply_pending(&mut conn, |_| {})
         .await
         .unwrap();
+    common::prepare_native_users(&mut conn).await;
     drop(conn);
     let pool = PgPool::connect(&db.url()).await.unwrap();
     let local = CallConfig {
@@ -665,6 +667,7 @@ async fn component_test_pool(name: &str) -> (common::ScratchDatabase, PgPool) {
     privchat::migrate::apply_pending(&mut conn, |_| {})
         .await
         .unwrap();
+    common::prepare_native_users(&mut conn).await;
     drop(conn);
     let pool = PgPool::connect(&db.url()).await.unwrap();
     (db, pool)
@@ -705,7 +708,7 @@ async fn apply_review(http: &reqwest::Client, base: &str, body: &Value) -> reqwe
 async fn managed_peer_only_apply_capabilities_invite_and_no_turn() {
     let (_db, pool) = component_test_pool("components_peer_only").await;
     sqlx::query(
-        "INSERT INTO privchat_users(user_id,username,qr_key) VALUES(1,'mp1','mp1'),(2,'mp2','mp2')",
+        "INSERT INTO \"user\" (owner, id, user_id, name, qr_key) VALUES ('privchat', gen_random_uuid()::text, 1, 'mp1', 'mp1'),('privchat', gen_random_uuid()::text, 2, 'mp2', 'mp2')",
     )
     .execute(&pool)
     .await
@@ -982,7 +985,7 @@ async fn privileged_config_recovers_missing_credentials_and_rejects_cross_role_e
 #[tokio::test]
 async fn unavailable_managed_runtime_still_expires_leases_without_base_sfu_cleanup() {
     let (_db, pool) = component_test_pool("component_expiry_recovery").await;
-    sqlx::query("INSERT INTO privchat_users(user_id,username,qr_key) VALUES(1,'expiry1','expiry1'),(2,'expiry2','expiry2')").execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO \"user\" (owner, id, user_id, name, qr_key) VALUES ('privchat', gen_random_uuid()::text, 1, 'expiry1', 'expiry1'),('privchat', gen_random_uuid()::text, 2, 'expiry2', 'expiry2')").execute(&pool).await.unwrap();
     sqlx::query("INSERT INTO privchat_groups(group_id,name,owner_id,qr_key) VALUES(200,'expiry',1,'expiry')").execute(&pool).await.unwrap();
     sqlx::query(
         "INSERT INTO privchat_channels(channel_id,channel_type,group_id) VALUES(200,1,200)",

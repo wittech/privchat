@@ -20,8 +20,7 @@ async fn seed(p: &sqlx::PgPool, channel: i64) {
     // 不吞错：这里 `let _ =` 过一次，约束失败被藏起来，症状跑到了插消息那一步。
     // 群频道的 channel_type 是 1（不是 2），且 group_id 必须非空并外键到 privchat_groups。
     sqlx::query(
-        "INSERT INTO privchat_users (user_id, qr_key, created_at, updated_at)
-         VALUES ($1, 'qr-' || $1::text, 0, 0)
+        "INSERT INTO \"user\" (owner, id, name, user_id, qr_key, created_time, updated_time) VALUES ('privchat', gen_random_uuid()::text, gen_random_uuid()::text, $1, 'qr-' || $1::text, '1970-01-01T00:00:00Z', '1970-01-01T00:00:00Z')
          ON CONFLICT (user_id) DO NOTHING",
     )
     .bind(channel)
@@ -50,8 +49,7 @@ async fn seed(p: &sqlx::PgPool, channel: i64) {
     // 用 channel 派生 id：三个测试并行时用同一批行会互相删掉对方的数据。
     for uid in users(channel) {
         sqlx::query(
-            "INSERT INTO privchat_users (user_id, qr_key, created_at, updated_at)
-             VALUES ($1, 'qr-' || $1::text, 0, 0) ON CONFLICT (user_id) DO NOTHING",
+            "INSERT INTO \"user\" (owner, id, name, user_id, qr_key, created_time, updated_time) VALUES ('privchat', gen_random_uuid()::text, gen_random_uuid()::text, $1, 'qr-' || $1::text, '1970-01-01T00:00:00Z', '1970-01-01T00:00:00Z') ON CONFLICT (user_id) DO NOTHING",
         )
         .bind(uid)
         .execute(p)

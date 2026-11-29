@@ -22,10 +22,10 @@ async fn revoking_an_already_revoked_device_succeeds() {
     let url = privchat::require_test_database_url()
         .expect("需要 PRIVCHAT_TEST_DATABASE_URL / DATABASE_URL：跳过并记通过等于没测");
     let pool = Arc::new(PgPoolOptions::new().max_connections(4).connect(&url).await.expect("测试库连接失败"));
-    for sql in ["DELETE FROM privchat_devices WHERE user_id = $1", "DELETE FROM privchat_users WHERE user_id = $1"] {
+    for sql in ["DELETE FROM privchat_devices WHERE user_id = $1", "DELETE FROM \"user\" WHERE user_id = $1"] {
         sqlx::query(sql).bind(UID as i64).execute(&*pool).await.unwrap();
     }
-    sqlx::query("INSERT INTO privchat_users (user_id, qr_key) VALUES ($1, $2)")
+    sqlx::query("INSERT INTO \"user\" (owner, id, name, user_id, qr_key) VALUES ('privchat', gen_random_uuid()::text, gen_random_uuid()::text, $1, $2)")
         .bind(UID as i64).bind(format!("qr-{UID}")).execute(&*pool).await.unwrap();
     let devices = Arc::new(DeviceManagerDb::new(pool.clone()));
     devices
@@ -76,7 +76,7 @@ async fn revoking_an_already_revoked_device_succeeds() {
     // 非法 device id 仍是请求错误，不被吞掉。
     assert!(admin.revoke_device(UID, "not-a-uuid", "x").await.is_err());
 
-    for sql in ["DELETE FROM privchat_devices WHERE user_id = $1", "DELETE FROM privchat_users WHERE user_id = $1"] {
+    for sql in ["DELETE FROM privchat_devices WHERE user_id = $1", "DELETE FROM \"user\" WHERE user_id = $1"] {
         sqlx::query(sql).bind(UID as i64).execute(&*pool).await.unwrap();
     }
 }

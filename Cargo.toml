@@ -82,8 +82,8 @@ moka = { version = "0.12.10", features = ["future"] }
 fastrand = "2.3.0"
 
 # 认证
+casdoor-rust-sdk = { git = "https://github.com/casdoor/casdoor-rust-sdk.git", rev = "b93793423a5cd66c2fb90592ac965c72e715fa23" }
 jsonwebtoken = "9.3"
-bcrypt = "0.15"  # 密码加密
 sha2 = "0.10"    # token_hash for privchat_refresh_tokens
 hmac = "0.12"   # 附件秒传索引 dedup_id = HMAC(dedup_master_key, plaintext_sha256)
 sha1 = "0.10" # TURN REST credentials use HMAC-SHA1, not password hashing.

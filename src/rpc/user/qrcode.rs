@@ -18,7 +18,7 @@
 
 use crate::rpc::error::{RpcError, RpcResult};
 use crate::rpc::qr::{
-    build_qr_url, generate_qr_key, is_qr_key_unique_violation, QrAction, QrEntity,
+    build_qr_url, is_qr_key_unique_violation, QrAction, QrEntity,
     QR_KEY_MAX_GENERATION_RETRIES,
 };
 use crate::rpc::RpcServiceContext;
@@ -37,7 +37,7 @@ pub async fn get(
     let user_id = crate::rpc::get_current_user_id(&ctx)?;
 
     let qr_key: String =
-        sqlx::query_scalar::<_, String>("SELECT qr_key FROM privchat_users WHERE user_id = $1")
+        sqlx::query_scalar::<_, String>("SELECT qr_key FROM \"user\" WHERE user_id = $1")
             .bind(user_id as i64)
             .fetch_optional(services.channel_service.pool())
             .await
@@ -68,7 +68,7 @@ pub async fn refresh(
     let user_id = crate::rpc::get_current_user_id(&ctx)?;
 
     let old_qr_key: String =
-        sqlx::query_scalar::<_, String>("SELECT qr_key FROM privchat_users WHERE user_id = $1")
+        sqlx::query_scalar::<_, String>("SELECT qr_key FROM \"user\" WHERE user_id = $1")
             .bind(user_id as i64)
             .fetch_optional(services.channel_service.pool())
             .await
@@ -78,12 +78,12 @@ pub async fn refresh(
     let mut last_err: Option<sqlx::Error> = None;
     let mut new_qr_key: Option<String> = None;
     for _ in 0..QR_KEY_MAX_GENERATION_RETRIES {
-        let candidate = generate_qr_key();
+        let candidate = uuid::Uuid::new_v4().to_string();
         let attempt = sqlx::query(
-            "UPDATE privchat_users SET qr_key = $1, updated_at = $2 WHERE user_id = $3",
+            "UPDATE \"user\" SET qr_key = $1, updated_time = $2 WHERE user_id = $3",
         )
         .bind(&candidate)
-        .bind(chrono::Utc::now().timestamp_millis())
+        .bind(chrono::Utc::now().to_rfc3339())
         .bind(user_id as i64)
         .execute(services.channel_service.pool())
         .await;
@@ -145,8 +145,8 @@ pub async fn resolve(
 
     let row = sqlx::query_as::<_, (i64, String, Option<String>, Option<String>, i16)>(
         r#"
-        SELECT user_id, username, display_name, avatar_url, user_type
-          FROM privchat_users
+        SELECT user_id, name, display_name, avatar, user_type
+          FROM "user"
          WHERE qr_key = $1
         "#,
     )

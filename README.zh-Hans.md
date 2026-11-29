@@ -2,6 +2,8 @@
 
 [English](README.md) | [简体中文](README.zh-Hans.md)
 
+用户资料唯一存储在 Casdoor 的物理 `user` 表中，不保留旧用户表或兼容视图。启动前请完成 [Casdoor 接入与迁移](docs/CASDOOR_INTEGRATION.md)；本地密码注册和登录已移除。
+
 基于 Rust 构建的高性能、安全的即时通讯服务器
 
 ## 🎯 愿景

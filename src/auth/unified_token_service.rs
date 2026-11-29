@@ -110,6 +110,7 @@ pub enum RevokeRequest {
 
 #[derive(Clone)]
 pub struct UnifiedTokenService {
+    casdoor: Option<Arc<crate::auth::casdoor::CasdoorAuth>>,
     rsa: Arc<TokenService>,
     devices: Arc<DeviceManagerDb>,
     refresh_repo: Arc<RefreshTokenRepository>,
@@ -132,6 +133,7 @@ impl UnifiedTokenService {
         refresh_ttl_secs: i64,
     ) -> Self {
         Self {
+            casdoor: None,
             rsa,
             devices,
             refresh_repo,
@@ -140,6 +142,25 @@ impl UnifiedTokenService {
             access_ttl_secs,
             refresh_ttl_secs,
         }
+    }
+
+    /// Configure the optional external identity verifier at startup.
+    pub fn with_casdoor(mut self, casdoor: Option<Arc<crate::auth::casdoor::CasdoorAuth>>) -> Self {
+        self.casdoor = casdoor;
+        self
+    }
+
+    pub fn casdoor(&self) -> Option<&Arc<crate::auth::casdoor::CasdoorAuth>> {
+        self.casdoor.as_ref()
+    }
+
+    async fn ensure_user_active(&self, user_id: u64) -> Result<()> {
+        let active: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM \"user\" WHERE user_id=$1 AND (NOT COALESCE(is_forbidden,false) AND NOT COALESCE(is_deleted,false)))")
+            .bind(user_id as i64).fetch_one(self.devices.pool()).await
+            .map_err(|_| ServerError::Database("Account status lookup failed".into()))?;
+        if !active { return Err(ServerError::TokenRevoked); }
+        Ok(())
     }
 
     /// 暴露底层 [`TokenService`]：HTTP `/auth/jwks` 端点直接拿它返 JWKS。
@@ -152,6 +173,7 @@ impl UnifiedTokenService {
         if params.user_id == 0 {
             return Err(ServerError::Validation("user_id 不能为 0".to_string()));
         }
+        self.ensure_user_active(params.user_id).await?;
 
         // 1) device_id: a supplied one (even empty) must be canonical; only an absent one
         // lets the server generate.
@@ -330,6 +352,7 @@ impl UnifiedTokenService {
         let user_id = claims.sub.parse::<u64>().map_err(|_| {
             ServerError::Internal(format!("refresh token sub 不是有效 u64: {}", claims.sub))
         })?;
+        self.ensure_user_active(user_id).await?;
         let session_check = self
             .devices
             .verify_device_session(user_id, &claims.device_id, claims.session_version)

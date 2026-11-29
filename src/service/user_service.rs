@@ -234,6 +234,9 @@ impl UserService {
         &self,
         params: CreateUserAdminParams,
     ) -> Result<CreateUserOutcome, ServerError> {
+        if self.user_repository.uses_external_identity() {
+            return Err(ServerError::Forbidden("Create accounts in Casdoor".into()));
+        }
         let CreateUserAdminParams {
             username,
             display_name,
@@ -305,8 +308,8 @@ impl UserService {
             Ok(created) => {
                 info!(
                     "✅ 用户创建成功: user_id={}, username={}, phone={}",
-                    created.id,
-                    created.username.as_deref().unwrap_or("<none>"),
+                    created.user_id,
+                    created.name.as_deref().unwrap_or("<none>"),
                     created.phone.as_deref().unwrap_or("<none>")
                 );
                 Ok(CreateUserOutcome::Created(created))
@@ -322,7 +325,7 @@ impl UserService {
                     )
                     .await?
                 {
-                    info!("ℹ️ 并发兜底命中: user_id={}", outcome.user().id);
+                    info!("ℹ️ 并发兜底命中: user_id={}", outcome.user().user_id);
                     return Ok(CreateUserOutcome::Existing(outcome.into_user()));
                 }
                 Err(ServerError::Validation(msg))
@@ -365,8 +368,8 @@ impl UserService {
             return Ok(None);
         }
 
-        let first_uid = matches[0].id;
-        if matches.iter().any(|u| u.id != first_uid) {
+        let first_uid = matches[0].user_id;
+        if matches.iter().any(|u| u.user_id != first_uid) {
             let mut keys: Vec<&str> = Vec::new();
             if phone_match.is_some() {
                 keys.push("phone");
@@ -377,7 +380,8 @@ impl UserService {
             if username_match.is_some() {
                 keys.push("username");
             }
-            let conflicting_uids: Vec<String> = matches.iter().map(|u| u.id.to_string()).collect();
+            let conflicting_uids: Vec<String> =
+                matches.iter().map(|u| u.user_id.to_string()).collect();
             return Err(ServerError::DuplicateEntry(format!(
                 "IDENTITY_CONFLICT: keys ({}) match different existing users (uids: {})",
                 keys.join(", "),
@@ -406,37 +410,15 @@ impl UserService {
         display_name: Option<String>,
         avatar_url: Option<String>,
     ) -> Result<User, ServerError> {
-        let mut user = self
-            .find_by_id(user_id)
-            .await?
-            .ok_or_else(|| ServerError::NotFound(format!("用户 {} 不存在", user_id)))?;
-
-        if let Some(display_name) = display_name {
-            let trimmed = display_name.trim();
-            user.display_name = if trimmed.is_empty() {
-                None
-            } else {
-                Some(trimmed.to_string())
-            };
-        }
-        if let Some(avatar_url) = avatar_url {
-            let trimmed = avatar_url.trim();
-            user.avatar_url = if trimmed.is_empty() {
-                None
-            } else {
-                Some(trimmed.to_string())
-            };
-        }
-
-        // 与 update_user_admin 同样的理由：sync_version 由 DB trigger 分配，
-        // 客户端增量同步只看它，这里的 updated_at 仅用于审计。
-        user.updated_at = chrono::Utc::now();
-
         self.user_repository
-            .update(&user)
+            .update_profile(user_id, display_name.as_deref(), avatar_url.as_deref())
             .await
-            .map(|_| user)
-            .map_err(|e| ServerError::Database(format!("更新个人资料失败: {}", e)))
+            .map_err(|e| match e {
+                DatabaseError::NotFound(_) => {
+                    ServerError::NotFound(format!("用户 {} 不存在", user_id))
+                }
+                other => ServerError::Database(format!("更新个人资料失败: {}", other)),
+            })
     }
 
     /// `username` 不做业务校验（spec MODULE_MEMBER_PROFILE_SPEC §7.1）；
@@ -446,6 +428,14 @@ impl UserService {
         user_id: u64,
         params: UpdateUserAdminParams,
     ) -> Result<User, ServerError> {
+        if let Some(status) = params.status {
+            if ![0, 2, 3].contains(&status) {
+                return Err(ServerError::Validation("status must be 0, 2 or 3".into()));
+            }
+        }
+        if self.user_repository.uses_external_identity() && params.username.is_some() {
+            return Err(ServerError::Forbidden("Rename accounts in Casdoor".into()));
+        }
         let mut user = self
             .find_by_id(user_id)
             .await?
@@ -462,7 +452,7 @@ impl UserService {
 
         if let Some(username) = username {
             let trimmed = username.trim();
-            user.username = if trimmed.is_empty() {
+            user.name = if trimmed.is_empty() {
                 None
             } else {
                 Some(trimmed.to_string())
@@ -479,7 +469,7 @@ impl UserService {
                 user.email = None;
             } else {
                 if let Some(existing) = self.find_by_email(&normalized_email).await? {
-                    if existing.id != user_id {
+                    if existing.user_id != user_id {
                         return Err(ServerError::Validation(format!(
                             "邮箱 {} 已存在",
                             normalized_email
@@ -494,20 +484,20 @@ impl UserService {
             user.phone = Some(phone);
         }
         if let Some(avatar_url) = avatar_url {
-            user.avatar_url = Some(avatar_url);
+            user.avatar = Some(avatar_url);
         }
         if let Some(status) = status {
-            user.status = UserStatus::from_i16(status);
+            user.set_status(UserStatus::from_i16(status));
         }
 
         // updated_at 仅用于审计/展示；数据库 BEFORE UPDATE trigger 会分配单调
         // sync_version，客户端实体增量同步只使用 sync_version，不能使用墙钟时间。
         // profile 类字段不应 bump session_version；phone/密码等敏感字段的 session
         // bump 走专门路径（spec AUTH_SPEC §2.5）。
-        user.updated_at = chrono::Utc::now();
+        user.updated_time = chrono::Utc::now();
 
         match self.user_repository.update(&user).await {
-            Ok(_) => Ok(user),
+            Ok(updated) => Ok(updated),
             Err(DatabaseError::DuplicateEntry(constraint)) => Err(ServerError::DuplicateEntry(
                 format!("UNIQUE 约束冲突: {}", constraint),
             )),

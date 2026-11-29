@@ -215,7 +215,7 @@ pub async fn authorize_send_to_channel(
 
         if let Some(peer_id) = peer_id {
             let types: Vec<i16> = sqlx::query_scalar(
-                "SELECT user_type FROM privchat_users WHERE user_id IN ($1,$2)",
+                "SELECT user_type FROM \"user\" WHERE user_id IN ($1,$2)",
             )
             .bind(sender_id as i64)
             .bind(peer_id as i64)

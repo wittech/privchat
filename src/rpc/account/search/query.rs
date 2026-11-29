@@ -56,7 +56,7 @@ pub async fn handle(
     let mut results = Vec::new();
 
     // ✨ 关键字精确搜索：username → user_id → phone → email 四步级联。
-    // phone 的 query 用未小写化的原文：privchat_users.phone 存储为
+    // phone 的 query 用未小写化的原文：Casdoor user.phone 存储为
     // E.164（含 `+`），大小写不敏感但前缀字符必须保留。
     // user_id：query 为纯数字时按 id 精确查（username 规则要求字母开头，
     // 纯数字必然 miss username，级联安全）；隐私开关沿用 username 的
@@ -108,7 +108,7 @@ pub async fn handle(
 
     // 处理找到的用户
     if let Some(user) = user_opt {
-        let user_id = user.id;
+        let user_id = user.user_id;
 
         // 1. 检查隐私设置：是否允许被搜索（用户名搜索）
         let privacy = services
@@ -181,7 +181,7 @@ pub async fn handle(
                     // 投影:username 仅在 by_username 命中(搜索者已知)或好友
                     // 关系下回显;uid/phone/email 命中回空串(公开投影)。
                     let username = if matches!(hit_by, Some(SearchType::Username)) || is_friend {
-                        user.username.clone().unwrap_or_default()
+                        user.name.clone().unwrap_or_default()
                     } else {
                         String::new()
                     };
@@ -193,10 +193,10 @@ pub async fn handle(
                         search_record.search_session_id
                     );
                     results.push(SearchedUser {
-                        user_id: user.id,
+                        user_id: user.user_id,
                         username,
                         nickname,
-                        avatar_url: user.avatar_url.clone(),
+                        avatar_url: user.avatar.clone(),
                         user_type: user.user_type,
                         search_session_id: search_record.search_session_id,
                         is_friend,
@@ -206,14 +206,14 @@ pub async fn handle(
                 }
                 Err(e) => {
                     tracing::warn!("⚠️ 创建搜索记录失败: {} -> {}: {}", searcher_id, user_id, e);
-                    let username = user.username.clone().unwrap_or_default();
+                    let username = user.name.clone().unwrap_or_default();
                     let nickname = user.display_name.clone().unwrap_or_default();
                     // 继续处理，但使用默认的 search_session_id
                     results.push(SearchedUser {
-                        user_id: user.id,
+                        user_id: user.user_id,
                         username,
                         nickname,
-                        avatar_url: user.avatar_url.clone(),
+                        avatar_url: user.avatar.clone(),
                         user_type: user.user_type,
                         search_session_id: 0, // 搜索记录创建失败时使用默认值
                         is_friend,

@@ -152,7 +152,7 @@ pub async fn handle(
                 .await
                 .ok()
                 .flatten()
-                .and_then(|u| u.display_name.or(u.username))
+                .and_then(|u| u.display_name.or(u.name))
                 .unwrap_or_else(|| operator_id.to_string());
             let sys_payload = serde_json::json!({
                 "message_type": "system",

@@ -12,7 +12,7 @@
 //!
 //! | 维度       | `qrcode` (legacy)                                   | `qr` (本模块, v1.3)                                  |
 //! |------------|------------------------------------------------------|------------------------------------------------------|
-//! | 存储       | 进程内 `DashMap<qr_key, QRKeyRecord>`                | `privchat_users.qr_key` / `privchat_groups.qr_key` 字段 |
+//! | 存储       | 进程内 `DashMap<qr_key, QRKeyRecord>`                | `Casdoor user.qr_key` / `privchat_groups.qr_key` 字段 |
 //! | 生命周期   | 短期 + 可过期 + revoke 标志                          | 永久跟随主表；用户/Owner 主动 `refresh` 旋转          |
 //! | 用例       | 扫码登录 (Auth) / 临时活动二维码                     | 个人名片 / 群二维码                                  |
 //! | URL 形态   | `privchat://<entity>/<action>?qrkey=...`             | `https://<host>/privchat:protocol/<entity>/<action>?qrkey=...` |

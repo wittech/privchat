@@ -72,7 +72,7 @@ async fn cleanup(pool: &sqlx::PgPool, uid: u64) {
         .execute(pool)
         .await
         .expect("清理测试设备失败");
-    sqlx::query("DELETE FROM privchat_users WHERE user_id = $1")
+    sqlx::query("DELETE FROM \"user\" WHERE user_id = $1")
         .bind(uid as i64)
         .execute(pool)
         .await
@@ -82,7 +82,7 @@ async fn cleanup(pool: &sqlx::PgPool, uid: u64) {
 /// privchat_devices.user_id 有指向 privchat_users 的外键，设备得先有主人。
 async fn ensure_user(pool: &sqlx::PgPool, uid: u64) {
     sqlx::query(
-        "INSERT INTO privchat_users (user_id, qr_key) VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING",
+        "INSERT INTO \"user\" (owner, id, name, user_id, qr_key) VALUES ('privchat', gen_random_uuid()::text, gen_random_uuid()::text, $1, $2) ON CONFLICT (user_id) DO NOTHING",
     )
     .bind(uid as i64)
     .bind(format!("qr-{uid}"))

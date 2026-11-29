@@ -14,9 +14,10 @@ async fn fixture(name: &str) -> (common::ScratchDatabase, Arc<PgPool>) {
     privchat::migrate::apply_pending(&mut db.connect().await, |_| {})
         .await
         .expect("real migrations");
+    common::prepare_native_users(&mut db.connect().await).await;
     let pool = Arc::new(PgPool::connect(&db.url()).await.unwrap());
     for (uid, kind) in [(71001_i64, 0_i16), (71002, 3), (71003, 0), (71004, 2)] {
-        sqlx::query("INSERT INTO privchat_users (user_id,user_type,status,username,qr_key) VALUES ($1,$2,0,$3,$4)")
+        sqlx::query("INSERT INTO \"user\" (owner,id,user_id,user_type,is_forbidden,is_deleted,name,qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, $2, false, false, $3, $4)")
             .bind(uid).bind(kind).bind(format!("assistant_test_{uid}")).bind(format!("qr_test_{uid}"))
             .execute(pool.as_ref()).await.unwrap();
     }
@@ -93,7 +94,7 @@ async fn trusted_ensure_is_concurrent_idempotent_owner_only_and_hydrates_real_di
             .unwrap()
             .is_none()
     );
-    sqlx::query("UPDATE privchat_users SET status=2 WHERE user_id=71002")
+    sqlx::query("UPDATE \"user\" SET is_forbidden=true WHERE user_id=71002")
         .execute(pool.as_ref())
         .await
         .unwrap();
@@ -111,8 +112,8 @@ async fn trusted_ensure_is_concurrent_idempotent_owner_only_and_hydrates_real_di
 async fn node_login_notice_direct_does_not_block_owner_claim_or_repair() {
     let (_db, pool) = fixture("assistant_login_notice").await;
     let system = privchat::config::SYSTEM_USER_ID;
-    sqlx::query("INSERT INTO privchat_users (user_id,user_type,status,username,qr_key)
-        VALUES ($1,1,0,'assistant_test_system','sys_notice_qr') ON CONFLICT (user_id) DO NOTHING")
+    sqlx::query("INSERT INTO \"user\" (owner,id,user_id,user_type,is_forbidden,is_deleted,name,qr_key)
+        VALUES ('privchat', gen_random_uuid()::text, $1, 1, false, false, 'assistant_test_system', 'sys_notice_qr') ON CONFLICT (user_id) DO NOTHING")
         .bind(system as i64).execute(pool.as_ref()).await.unwrap();
     let channels = ChannelService::new_with_repository(Arc::new(PgChannelRepository::new(pool.clone())));
     // Same provisioning call as connect_message_handler::send_login_notice_message_bg after node login.
@@ -144,8 +145,8 @@ async fn node_login_notice_direct_does_not_block_owner_claim_or_repair() {
 async fn login_notice_exclusion_requires_both_system_user_and_exact_source() {
     let (_db, pool) = fixture("assistant_login_notice_guard").await;
     let system = privchat::config::SYSTEM_USER_ID;
-    sqlx::query("INSERT INTO privchat_users (user_id,user_type,status,username,qr_key)
-        VALUES ($1,1,0,'assistant_test_system','sys_notice_qr') ON CONFLICT (user_id) DO NOTHING")
+    sqlx::query("INSERT INTO \"user\" (owner,id,user_id,user_type,is_forbidden,is_deleted,name,qr_key)
+        VALUES ('privchat', gen_random_uuid()::text, $1, 1, false, false, 'assistant_test_system', 'sys_notice_qr') ON CONFLICT (user_id) DO NOTHING")
         .bind(system as i64).execute(pool.as_ref()).await.unwrap();
     for (peer,source) in [
         (71003,Some("system_login_notice")),
@@ -321,7 +322,7 @@ async fn real_friend_repair_sync_privacy_and_removal_are_idempotent() {
         .execute(pool.as_ref()).await.unwrap();
     channels.ensure_assistant_direct(71001,71002).await.unwrap();
     assert!(friends.try_is_friend(71001,71002).await.unwrap());
-    sqlx::query("UPDATE privchat_users SET status=2 WHERE user_id=71002").execute(pool.as_ref()).await.unwrap();
+    sqlx::query("UPDATE \"user\" SET is_forbidden=true WHERE user_id=71002").execute(pool.as_ref()).await.unwrap();
     assert!(friends.remove_friend(71001,71002).await.is_err());
     pool.close().await;
 }

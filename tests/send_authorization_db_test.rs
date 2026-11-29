@@ -70,8 +70,7 @@ async fn deps() -> Option<(SendAuthorizationDeps, Arc<sqlx::PgPool>)> {
 async fn ensure_user(pool: &sqlx::PgPool, user_id: i64, username: &str) {
     sqlx::query(
         r#"
-        INSERT INTO privchat_users (user_id, username, display_name, qr_key)
-        VALUES ($1, $2, $2, $3)
+        INSERT INTO "user" (owner, id, user_id, name, display_name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, $2, $2, $3)
         ON CONFLICT (user_id) DO NOTHING
         "#,
     )
@@ -125,7 +124,7 @@ async fn cleanup(pool: &sqlx::PgPool) {
         .expect("clean group");
     // 🔴 隐私设置必须一起重置：用例共享固定 UID，隐私用例写下的 false
     // 会留给后面的用例，让「非好友也能发」那类断言以错误的原因通过或失败。
-    sqlx::query("UPDATE privchat_users SET privacy_settings = '{}' WHERE user_id = ANY($1)")
+    sqlx::query("UPDATE \"user\" SET privacy_settings = '{}' WHERE user_id = ANY($1)")
         .bind(&users)
         .execute(pool)
         .await
@@ -433,8 +432,7 @@ async fn a_stranger_is_refused_when_the_peer_only_accepts_friends() {
     seed_dm(&pool).await;
     sqlx::query(
         r#"
-        INSERT INTO privchat_users (user_id, username, qr_key, privacy_settings)
-        VALUES ($1, 'sa_member', $2, '{"allow_receive_message_from_non_friend": false}')
+        INSERT INTO "user" (owner, id, user_id, name, qr_key, privacy_settings) VALUES ('privchat', gen_random_uuid()::text, $1, 'sa_member', $2, '{"allow_receive_message_from_non_friend": false}')
         ON CONFLICT (user_id) DO UPDATE
             SET privacy_settings = '{"allow_receive_message_from_non_friend": false}'
         "#,
@@ -694,7 +692,7 @@ async fn corrupt_privacy_storage_refuses_instead_of_falling_back_to_permissive()
 
     // 字段类型不对 = 脏数据。缺字段是正常的增量存储，不算脏。
     sqlx::query(
-        r#"UPDATE privchat_users
+        r#"UPDATE "user"
            SET privacy_settings = '{"allow_receive_message_from_non_friend": "nope"}'
            WHERE user_id = $1"#,
     )
@@ -873,7 +871,7 @@ async fn concurrent_updates_to_different_fields_do_not_overwrite_each_other() {
 
     // 无论谁先提交，两个字段都必须留在 DB 里。
     let (stored,): (serde_json::Value,) =
-        sqlx::query_as("SELECT privacy_settings FROM privchat_users WHERE user_id = $1")
+        sqlx::query_as("SELECT privacy_settings FROM \"user\" WHERE user_id = $1")
             .bind(MEMBER)
             .fetch_one(pool.as_ref())
             .await
@@ -908,7 +906,7 @@ async fn unknown_fields_are_ignored_but_wrongly_typed_known_fields_are_refused()
 
     // 未来版本新增的字段：老实例必须照常工作。
     sqlx::query(
-        r#"UPDATE privchat_users
+        r#"UPDATE "user"
            SET privacy_settings = '{"allow_receive_message_from_non_friend": false,
                                     "a_field_from_a_newer_version": true}'
            WHERE user_id = $1"#,
@@ -930,7 +928,7 @@ async fn unknown_fields_are_ignored_but_wrongly_typed_known_fields_are_refused()
 
     // 已知字段类型不对：脏数据，必须拒绝。
     sqlx::query(
-        r#"UPDATE privchat_users
+        r#"UPDATE "user"
            SET privacy_settings = '{"allow_receive_message_from_non_friend": 42}'
            WHERE user_id = $1"#,
     )

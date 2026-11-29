@@ -47,7 +47,7 @@ pub fn generate_qr_key() -> String {
 /// 判定 `err` 是否来自 `qr_key` UNIQUE 约束冲突。
 ///
 /// PostgreSQL `unique_violation` 错误码 = `23505`，约束名由 migration 018
-/// 定为 `ux_privchat_users_qr_key` / `ux_privchat_groups_qr_key`，两者都
+/// 定为 `ux_casdoor_im_qr_key` / `ux_privchat_groups_qr_key`，两者都
 /// 包含 `qr_key` 子串。其他 UNIQUE 冲突（username / email / phone 等）
 /// 由调用方走原有的 `DuplicateEntry` 错误路径，不被本函数误判。
 pub fn is_qr_key_unique_violation(err: &sqlx::Error) -> bool {

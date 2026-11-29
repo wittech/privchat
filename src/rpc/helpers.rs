@@ -26,10 +26,10 @@ use crate::model::user::User;
 /// 让 client 端按自己的 UX 决定如何显示空值（"未设置" / 隐藏 / 显示 uid 等）。
 pub fn user_to_cached_profile(user: &User) -> CachedUserProfile {
     CachedUserProfile {
-        user_id: user.id.to_string(),
-        username: user.username.clone().unwrap_or_default(),
+        user_id: user.user_id.to_string(),
+        username: user.name.clone().unwrap_or_default(),
         nickname: user.display_name.clone().unwrap_or_default(),
-        avatar_url: user.avatar_url.clone(),
+        avatar_url: user.avatar.clone(),
         user_type: user.user_type,
         phone: user.phone.clone(),
         email: user.email.clone(),
@@ -59,7 +59,7 @@ pub async fn get_user_profile_with_fallback(
             let profile = user_to_cached_profile(&user);
             // 3. 写入缓存
             let _ = cache_manager
-                .set_user_profile(user.id, profile.clone())
+                .set_user_profile(user.user_id, profile.clone())
                 .await;
             Ok(Some(profile))
         }
@@ -107,7 +107,7 @@ pub async fn get_user_profile_fresh_versioned(
             // 顺手把缓存刷成新值：让走缓存的展示路径也尽快跟上。失败不影响本次返回,
             // 因为本次返回的已经是权威值。
             let _ = cache_manager
-                .set_user_profile(entry.user.id, profile.clone())
+                .set_user_profile(entry.user.user_id, profile.clone())
                 .await;
             Ok(Some((profile, sync_version)))
         }
@@ -232,7 +232,7 @@ mod personal_assistant_reachability_tests {
         assert!(is_unreachable_user_type(USER_TYPE_PERSONAL_ASSISTANT));
     }
 
-    /// 走真实 privchat_users + 缓存未命中路径：user_type=3 判为不可达，普通用户与不存在的 uid 不受影响。
+    /// 走真实 Casdoor user + 缓存未命中路径：user_type=3 判为不可达，普通用户与不存在的 uid 不受影响。
     #[tokio::test]
     async fn lookup_marks_stored_personal_assistant_unreachable() {
         let _guard = crate::database_fixture_lock().lock().await;
@@ -259,8 +259,7 @@ mod personal_assistant_reachability_tests {
             ),
         ] {
             sqlx::query(
-                "INSERT INTO privchat_users (user_id, username, display_name, qr_key, user_type)
-                 VALUES ($1, $2, $2, $3, $4)
+                "INSERT INTO \"user\" (owner, id, user_id, name, display_name, qr_key, user_type) VALUES ('privchat', gen_random_uuid()::text, $1, $2, $2, $3, $4)
                  ON CONFLICT (user_id) DO UPDATE SET user_type = EXCLUDED.user_type",
             )
             .bind(uid as i64)
@@ -280,7 +279,7 @@ mod personal_assistant_reachability_tests {
         assert!(!is_unreachable_user(93_000_999, &repo, &cache)
             .await
             .unwrap());
-        sqlx::query("DELETE FROM privchat_users WHERE user_id = ANY($1)")
+        sqlx::query("DELETE FROM \"user\" WHERE user_id = ANY($1)")
             .bind(vec![NORMAL_UID as i64, ASSISTANT_UID as i64])
             .execute(pool.as_ref())
             .await
@@ -330,8 +329,7 @@ mod group_joinable_gate_tests {
             (ASSISTANT_UID, "_gj_assistant", USER_TYPE_PERSONAL_ASSISTANT),
         ] {
             sqlx::query(
-                "INSERT INTO privchat_users (user_id, username, display_name, qr_key, user_type)
-                 VALUES ($1, $2, $2, $3, $4)
+                "INSERT INTO \"user\" (owner, id, user_id, name, display_name, qr_key, user_type) VALUES ('privchat', gen_random_uuid()::text, $1, $2, $2, $3, $4)
                  ON CONFLICT (user_id) DO UPDATE SET user_type = EXCLUDED.user_type",
             )
             .bind(uid as i64)
@@ -368,7 +366,7 @@ mod group_joinable_gate_tests {
             missing_err.message.replace(&MISSING_UID.to_string(), "UID")
         );
 
-        sqlx::query("DELETE FROM privchat_users WHERE user_id = ANY($1)")
+        sqlx::query("DELETE FROM \"user\" WHERE user_id = ANY($1)")
             .bind(vec![
                 NORMAL_UID as i64,
                 BOT_UID as i64,

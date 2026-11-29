@@ -427,17 +427,17 @@ async fn get_user_by_mobile(
         })?;
 
     Ok(ApiEnvelope::ok(json!({
-        "user_id": user.id,
-        "username": user.username,
+        "user_id": user.user_id,
+        "username": user.name,
         "phone": user.phone,
         "email": user.email,
         "display_name": user.display_name,
-        "avatar_url": user.avatar_url,
+        "avatar_url": user.avatar,
         "user_type": user.user_type,
-        "status": user.status as i16,
+        "status": user.status() as i16,
         "business_system_id": user.business_system_id,
-        "created_at": user.created_at.timestamp_millis(),
-        "updated_at": user.updated_at.timestamp_millis(),
+        "created_at": user.created_time.timestamp_millis(),
+        "updated_at": user.updated_time.timestamp_millis(),
     })))
 }
 
@@ -571,16 +571,16 @@ async fn create_user(
     let user = outcome.into_user();
 
     Ok(ApiEnvelope::ok(json!({
-        "user_id": user.id,
+        "user_id": user.user_id,
         "created": created_flag,
-        "username": user.username,
+        "username": user.name,
         "display_name": user.display_name,
         "email": user.email,
         "phone": user.phone,
-        "avatar_url": user.avatar_url,
+        "avatar_url": user.avatar,
         "user_type": user.user_type,
         "business_system_id": user.business_system_id,
-        "created_at": user.created_at.timestamp_millis(),
+        "created_at": user.created_time.timestamp_millis(),
     })))
 }
 
@@ -627,16 +627,16 @@ async fn list_users(
         .into_iter()
         .map(|u| {
             json!({
-                "user_id": u.id,
-                "username": u.username,
+                "user_id": u.user_id,
+                "username": u.name,
                 "display_name": u.display_name,
                 "email": u.email,
                 "phone": u.phone,
-                "avatar_url": u.avatar_url,
+                "avatar_url": u.avatar,
                 "user_type": u.user_type,
-                "status": u.status.to_i16(),
-                "created_at": u.created_at.timestamp_millis(),
-                "last_active_at": u.last_active_at.map(|dt| dt.timestamp_millis()),
+                "status": u.status().to_i16(),
+                "created_at": u.created_time.timestamp_millis(),
+                "last_active_at": u.last_signin_time.map(|dt| dt.timestamp_millis()),
             })
         })
         .collect();
@@ -666,18 +666,18 @@ async fn get_user(
         .ok_or_else(|| ServerError::NotFound(format!("用户 {} 不存在", user_id)))?;
 
     Ok(ApiEnvelope::ok(json!({
-        "user_id": user.id,
-        "username": user.username,
+        "user_id": user.user_id,
+        "username": user.name,
         "display_name": user.display_name,
         "email": user.email,
         "phone": user.phone,
-        "avatar_url": user.avatar_url,
+        "avatar_url": user.avatar,
         "user_type": user.user_type,
-        "status": user.status,
+        "status": user.status(),
         "privacy_settings": user.privacy_settings,
-        "created_at": user.created_at.timestamp_millis(),
-        "updated_at": user.updated_at.timestamp_millis(),
-        "last_active_at": user.last_active_at.map(|dt| dt.timestamp_millis()),
+        "created_at": user.created_time.timestamp_millis(),
+        "updated_at": user.updated_time.timestamp_millis(),
+        "last_active_at": user.last_signin_time.map(|dt| dt.timestamp_millis()),
     })))
 }
 
@@ -741,19 +741,19 @@ async fn update_user(
     .await;
 
     Ok(ApiEnvelope::ok(json!({
-        "user_id": updated.id,
-        "username": updated.username,
+        "user_id": updated.user_id,
+        "username": updated.name,
         "display_name": updated.display_name,
         "email": updated.email,
         "phone": updated.phone,
-        "avatar_url": updated.avatar_url,
+        "avatar_url": updated.avatar,
         "user_type": updated.user_type,
-        "status": updated.status,
+        "status": updated.status(),
         "privacy_settings": updated.privacy_settings,
         "business_system_id": updated.business_system_id,
-        "created_at": updated.created_at.timestamp_millis(),
-        "updated_at": updated.updated_at.timestamp_millis(),
-        "last_active_at": updated.last_active_at.map(|dt| dt.timestamp_millis()),
+        "created_at": updated.created_time.timestamp_millis(),
+        "updated_at": updated.updated_time.timestamp_millis(),
+        "last_active_at": updated.last_signin_time.map(|dt| dt.timestamp_millis()),
     })))
 }
 
@@ -1287,9 +1287,9 @@ async fn get_user_friends(
         if let Ok(Some(friend_user)) = state.user_service.find_by_id(friend_id).await {
             friends.push(json!({
                 "user_id": friend_id,
-                "username": friend_user.username,
+                "username": friend_user.name,
                 "display_name": friend_user.display_name,
-                "avatar_url": friend_user.avatar_url,
+                "avatar_url": friend_user.avatar,
             }));
         }
     }
@@ -2703,7 +2703,7 @@ async fn get_user_connection(
 
     Ok(ApiEnvelope::ok(dto::UserConnectionResponse {
         user_id,
-        username: user_info.as_ref().and_then(|u| u.username.clone()),
+        username: user_info.as_ref().and_then(|u| u.name.clone()),
         nickname: user_info.as_ref().and_then(|u| u.display_name.clone()),
         online: !connections.is_empty(),
         devices: connections
@@ -3036,8 +3036,8 @@ async fn list_system_senders(
 
     let rows: Vec<(i64, String, Option<String>, Option<String>, i16)> = sqlx::query_as(
         r#"
-        SELECT user_id, username, display_name, avatar_url, user_type
-        FROM privchat_users
+        SELECT user_id, name, display_name, avatar, user_type
+        FROM "user"
         WHERE user_type IN (1, 2)
         ORDER BY user_type ASC, user_id ASC
         "#,
@@ -3063,14 +3063,14 @@ async fn list_system_senders(
 }
 
 /// 校验 sender_id 是合法的系统消息发送者：
-///   - 必须存在于 privchat_users
+///   - 必须存在于 Casdoor user
 ///   - user_type ∈ {1=System, 2=Bot}
 ///
 /// **底线**：普通用户（user_type=0）禁止作为系统消息 sender，否则后台可以伪造任意
 /// 用户身份发消息。spec SYSTEM_MESSAGE_ADMIN_SPEC §5（v1.5 sender 多元化）。
 async fn ensure_system_sender(state: &AdminServerState, sender_id: u64) -> Result<i16> {
     let user_type: Option<i16> =
-        sqlx::query_scalar(r#"SELECT user_type FROM privchat_users WHERE user_id = $1"#)
+        sqlx::query_scalar(r#"SELECT user_type FROM "user" WHERE user_id = $1"#)
             .bind(sender_id as i64)
             .fetch_optional(state.channel_service.pool())
             .await

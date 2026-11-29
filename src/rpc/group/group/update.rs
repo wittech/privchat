@@ -67,7 +67,7 @@ async fn update_profile_with_rename(
     };
     if renamed {
         let operator_name: Option<String> = sqlx::query_scalar(
-            "SELECT COALESCE(display_name, username) FROM privchat_users WHERE user_id=$1",
+            "SELECT COALESCE(display_name, name) FROM \"user\" WHERE user_id=$1",
         )
         .bind(operator as i64)
         .fetch_one(&mut *tx)

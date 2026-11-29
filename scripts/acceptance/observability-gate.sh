@@ -145,7 +145,7 @@ prom_result() {
 # Only an isolated delayed row: no messages sent, no DEAD recovery invoked.
 psql -Xq -v ON_ERROR_STOP=1 "$DATABASE_URL" <<'SQL'
 BEGIN;
-INSERT INTO privchat_users (user_id, username, qr_key) VALUES (990006001, 'sd06fixture', 'sd06fixture');
+INSERT INTO "user" (owner,id,user_id,name,qr_key) VALUES ('privchat',gen_random_uuid()::text,990006001,'sd06fixture','sd06fixture');
 INSERT INTO privchat_commit_log (id, pts, server_msg_id, channel_id, channel_type, message_type, content, server_timestamp, sender_id)
   VALUES (990006001, 1, 990006001, 990006001, 1, 'text', '{}', now_millis(), 990006001);
 INSERT INTO privchat_message_dispatch_outbox (event_id, channel_id, channel_type, pts, sender_id, event_kind, membership_version, created_at)

@@ -282,7 +282,7 @@ impl MessageService {
         req: ServerSendMessageRequest,
     ) -> anyhow::Result<ServerSendMessageResult> {
         let sender_type: Option<i16> =
-            sqlx::query_scalar("SELECT user_type FROM privchat_users WHERE user_id=$1")
+            sqlx::query_scalar("SELECT user_type FROM \"user\" WHERE user_id=$1")
                 .bind(req.sender_id as i64)
                 .fetch_optional(self.channel_service.pool())
                 .await?;

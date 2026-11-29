@@ -44,7 +44,7 @@ pub async fn handle(
         return Err(RpcError::validation("reserved Direct source"));
     }
     let types: Vec<i16> =
-        sqlx::query_scalar("SELECT user_type FROM privchat_users WHERE user_id IN ($1,$2)")
+        sqlx::query_scalar("SELECT user_type FROM \"user\" WHERE user_id IN ($1,$2)")
             .bind(user_id as i64)
             .bind(target_user_id as i64)
             .fetch_all(services.channel_service.pool())

@@ -843,7 +843,7 @@ mod tests {
         redis.del(&key).await.unwrap();
         sqlx::query("DELETE FROM privchat_commit_log WHERE channel_id = $1")
             .bind(channel_id as i64).execute(db.pool()).await.unwrap();
-        sqlx::query("INSERT INTO privchat_users (user_id, username, display_name, qr_key) VALUES ($1, 'gap-test', 'Gap Test', 'gap-test') ON CONFLICT (user_id) DO NOTHING")
+        sqlx::query("INSERT INTO \"user\" (owner, id, user_id, name, display_name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, 'gap-test', 'Gap Test', 'gap-test') ON CONFLICT (user_id) DO NOTHING")
             .bind(sender).execute(db.pool()).await.unwrap();
         sqlx::query("INSERT INTO privchat_channel_pts (channel_id, current_pts, created_at, updated_at) VALUES ($1, 103, 0, 0) ON CONFLICT (channel_id) DO UPDATE SET current_pts = 103")
             .bind(channel_id as i64).execute(db.pool()).await.unwrap();
@@ -903,7 +903,7 @@ mod tests {
             .bind(channel_id as i64).execute(db.pool()).await.unwrap();
         sqlx::query("DELETE FROM privchat_channel_pts WHERE channel_id = $1")
             .bind(channel_id as i64).execute(db.pool()).await.unwrap();
-        sqlx::query("DELETE FROM privchat_users WHERE user_id = $1")
+        sqlx::query("DELETE FROM \"user\" WHERE user_id = $1")
             .bind(sender).execute(db.pool()).await.unwrap();
     }
 

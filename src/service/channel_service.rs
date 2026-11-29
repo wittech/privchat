@@ -514,7 +514,7 @@ impl ChannelService {
 
     /// 获取群组详情（管理 API）
     pub async fn get_group_admin(&self, group_id: u64) -> Result<serde_json::Value> {
-        // JOIN privchat_users 把群主的 username/display_name/avatar 一并带回，admin
+        // JOIN Casdoor user 把群主的 username/display_name/avatar 一并带回，admin
         // 不需要额外再调一次 user 详情。
         let group = sqlx::query!(
             r#"
@@ -524,9 +524,9 @@ impl ChannelService {
                 g.name as group_name,
                 g.description,
                 g.owner_id as owner_id,
-                ou.username as owner_username,
+                ou.name as owner_username,
                 ou.display_name as owner_display_name,
-                ou.avatar_url as owner_avatar_url,
+                ou.avatar as owner_avatar_url,
                 g.member_count,
                 COALESCE(g.created_at, 0) as group_created_at,
                 COALESCE(g.updated_at, 0) as group_updated_at,
@@ -537,7 +537,7 @@ impl ChannelService {
                 c.updated_at as channel_updated_at
             FROM privchat_channels c
             LEFT JOIN privchat_groups g ON c.group_id = g.group_id
-            LEFT JOIN privchat_users ou ON ou.user_id = g.owner_id
+            LEFT JOIN "user" ou ON ou.user_id = g.owner_id
             WHERE c.channel_type = 1 AND c.group_id = $1
             LIMIT 1
             "#,
@@ -1251,7 +1251,7 @@ impl ChannelService {
     /// 获取群组成员列表（管理 API）
     /// 群成员分页（管理 API）。
     ///
-    /// JOIN privchat_users 带回全局 username/display_name/avatar_url —— 否则 admin
+    /// JOIN Casdoor user 带回全局 username/display_name/avatar_url —— 否则 admin
     /// 拿到一页 user_id 还得逐个反查。只返活跃成员（left_at IS NULL），已离开的不
     /// 露出。total 走独立 COUNT，不是 `rows.len()`：后者在分页下等于每页页大小，
     /// 前端会算出 1 页的总页数。
@@ -1275,11 +1275,11 @@ impl ChannelService {
                 m.role,
                 m.joined_at,
                 m.nickname,
-                u.username,
+                u.name,
                 u.display_name,
-                u.avatar_url
+                u.avatar
             FROM privchat_group_members m
-            LEFT JOIN privchat_users u ON u.user_id = m.user_id
+            LEFT JOIN "user" u ON u.user_id = m.user_id
             WHERE m.group_id = $1
               AND m.left_at IS NULL
             ORDER BY m.role ASC, m.joined_at ASC
@@ -1313,9 +1313,9 @@ impl ChannelService {
                     "role": m.role,
                     "joined_at": m.joined_at,
                     "nickname": m.nickname,
-                    "username": m.username,
+                    "username": m.name,
                     "display_name": m.display_name,
-                    "avatar_url": m.avatar_url,
+                    "avatar_url": m.avatar,
                 })
             })
             .collect();
@@ -2643,8 +2643,8 @@ impl ChannelService {
                 g.name AS group_name,
                 g.avatar_url AS group_avatar_url,
                 pu.display_name AS peer_display_name,
-                pu.username AS peer_username,
-                pu.avatar_url AS peer_avatar_url,
+                pu.name AS peer_username,
+                pu.avatar AS peer_avatar_url,
                 uc.unread_count,
                 uc.is_pinned,
                 uc.is_muted,
@@ -2654,7 +2654,7 @@ impl ChannelService {
                 ON c.channel_id = uc.channel_id
             LEFT JOIN privchat_groups g
                 ON g.group_id = c.group_id
-            LEFT JOIN privchat_users pu
+            LEFT JOIN "user" pu
                 ON c.channel_type = 0
                AND pu.user_id = CASE
                     WHEN c.direct_user1_id = $1 THEN c.direct_user2_id
@@ -4141,7 +4141,7 @@ impl ChannelService {
     ///
     /// 给「策略已经在别处一次性落库」的调用方用（如 `group/settings/update`）。
     /// 那里如果再调 `set_channel_all_muted`，就会对 `privchat_groups` 发第二条
-    /// UPDATE——多一次写不只是浪费：`privchat_users`/群实体上挂着 sync_version
+    /// UPDATE——多一次写不只是浪费：`Casdoor user`/群实体上挂着 sync_version
     /// trigger，等于把相关用户又推进一轮增量同步。
     pub async fn sync_all_muted_cache(&self, channel_id: &u64, muted: bool) {
         let mut channels = self.channels.write().await;
@@ -4540,14 +4540,13 @@ mod tests {
     }
 
     async fn ensure_user(service: &ChannelService, user_id: u64, username: &str) {
-        // QR_CODE_SPEC v1.3：privchat_users.qr_key NOT NULL，测试 helper 必须填值。
+        // QR_CODE_SPEC v1.3：Casdoor user.qr_key NOT NULL，测试 helper 必须填值。
         let qr_key = generate_qr_key();
         let _ = sqlx::query(
             r#"
-            INSERT INTO privchat_users (user_id, username, display_name, qr_key)
-            VALUES ($1, $2, $2, $3)
+            INSERT INTO "user" (owner, id, user_id, name, display_name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, $2, $2, $3)
             ON CONFLICT (user_id) DO UPDATE
-            SET username = EXCLUDED.username,
+            SET name = EXCLUDED.name,
                 display_name = EXCLUDED.display_name
             "#,
         )
@@ -4582,7 +4581,7 @@ mod tests {
     }
 
     async fn cleanup_user(service: &ChannelService, user_id: u64) {
-        let _ = sqlx::query("DELETE FROM privchat_users WHERE user_id = $1")
+        let _ = sqlx::query("DELETE FROM \"user\" WHERE user_id = $1")
             .bind(user_id as i64)
             .execute(service.pool())
             .await;

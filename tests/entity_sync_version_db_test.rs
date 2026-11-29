@@ -13,7 +13,7 @@ async fn open_test_pool() -> Option<sqlx::PgPool> {
 }
 
 async fn cleanup_user(pool: &sqlx::PgPool, user_id: i64) {
-    let _ = sqlx::query("DELETE FROM privchat_users WHERE user_id = $1")
+    let _ = sqlx::query("DELETE FROM \"user\" WHERE user_id = $1")
         .bind(user_id)
         .execute(pool)
         .await;
@@ -38,10 +38,9 @@ async fn ensure_user(pool: &sqlx::PgPool, user_id: i64, username: &str) {
     let qr_key = privchat::rpc::qr::generate_qr_key();
     let _ = sqlx::query(
         r#"
-        INSERT INTO privchat_users (user_id, username, display_name, qr_key)
-        VALUES ($1, $2, $2, $3)
+        INSERT INTO "user" (owner, id, user_id, name, display_name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, $2, $2, $3)
         ON CONFLICT (user_id) DO UPDATE
-        SET username = EXCLUDED.username,
+        SET name = EXCLUDED.name,
             display_name = EXCLUDED.display_name
         "#,
     )
@@ -166,13 +165,13 @@ async fn user_sync_version_advances_on_profile_update() {
 
     let before = current_sync_version(
         &pool,
-        "SELECT sync_version FROM privchat_users WHERE user_id = $1",
+        "SELECT sync_version FROM \"user\" WHERE user_id = $1",
         user_id,
         None,
     )
     .await;
 
-    let _ = sqlx::query("UPDATE privchat_users SET display_name = $2 WHERE user_id = $1")
+    let _ = sqlx::query("UPDATE \"user\" SET display_name = $2 WHERE user_id = $1")
         .bind(user_id)
         .bind("updated-display-name")
         .execute(&pool)
@@ -181,7 +180,7 @@ async fn user_sync_version_advances_on_profile_update() {
 
     let after = current_sync_version(
         &pool,
-        "SELECT sync_version FROM privchat_users WHERE user_id = $1",
+        "SELECT sync_version FROM \"user\" WHERE user_id = $1",
         user_id,
         None,
     )

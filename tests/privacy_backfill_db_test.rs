@@ -54,8 +54,7 @@ fn redis_entry(user_id: i64, non_friend: bool, search_by_phone: bool) -> serde_j
 async fn reset(pool: &sqlx::PgPool) {
     sqlx::query(
         r#"
-        INSERT INTO privchat_users (user_id, username, display_name, qr_key)
-        VALUES ($1, 'bf_user', 'bf_user', $2)
+        INSERT INTO "user" (owner, id, user_id, name, display_name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, 'bf_user', 'bf_user', $2)
         ON CONFLICT (user_id) DO NOTHING
         "#,
     )
@@ -64,12 +63,12 @@ async fn reset(pool: &sqlx::PgPool) {
     .execute(pool)
     .await
     .expect("ensure user");
-    sqlx::query("UPDATE privchat_users SET privacy_settings = '{}' WHERE user_id = $1")
+    sqlx::query("UPDATE \"user\" SET privacy_settings = '{}' WHERE user_id = $1")
         .bind(USER)
         .execute(pool)
         .await
         .expect("reset settings");
-    sqlx::query("DELETE FROM privchat_users WHERE user_id = $1")
+    sqlx::query("DELETE FROM \"user\" WHERE user_id = $1")
         .bind(MISSING_USER)
         .execute(pool)
         .await
@@ -78,7 +77,7 @@ async fn reset(pool: &sqlx::PgPool) {
 
 async fn sync_version(pool: &sqlx::PgPool) -> i64 {
     let (version,): (i64,) =
-        sqlx::query_as("SELECT sync_version FROM privchat_users WHERE user_id = $1")
+        sqlx::query_as("SELECT sync_version FROM \"user\" WHERE user_id = $1")
             .bind(USER)
             .fetch_one(pool)
             .await
@@ -88,7 +87,7 @@ async fn sync_version(pool: &sqlx::PgPool) -> i64 {
 
 async fn stored(pool: &sqlx::PgPool) -> serde_json::Value {
     let (value,): (serde_json::Value,) =
-        sqlx::query_as("SELECT privacy_settings FROM privchat_users WHERE user_id = $1")
+        sqlx::query_as("SELECT privacy_settings FROM \"user\" WHERE user_id = $1")
             .bind(USER)
             .fetch_one(pool)
             .await
@@ -124,7 +123,7 @@ async fn a_partially_populated_row_is_merged_with_the_database_winning() {
 
     // 用户在新版本上改过一个字段：把「非好友消息」打开。
     sqlx::query(
-        r#"UPDATE privchat_users
+        r#"UPDATE "user"
            SET privacy_settings = '{"allow_receive_message_from_non_friend": true}'
            WHERE user_id = $1"#,
     )

@@ -27,6 +27,7 @@ use tracing::{debug, info, warn};
 
 /// Token 签发服务（整合所有认证服务）
 pub struct TokenIssueService {
+    oidc_required: bool,
     jwt_service: Arc<TokenService>,
     service_key_manager: Arc<ServiceKeyManager>,
     device_manager: Arc<DeviceManager>,
@@ -42,6 +43,7 @@ impl TokenIssueService {
         device_manager_db: Option<Arc<DeviceManagerDb>>,
     ) -> Self {
         Self {
+            oidc_required: false,
             jwt_service,
             service_key_manager,
             device_manager,
@@ -50,12 +52,20 @@ impl TokenIssueService {
     }
 
     /// Token 签发接口（业务系统调用）
+    pub fn with_oidc_required(mut self, required: bool) -> Self {
+        self.oidc_required = required;
+        self
+    }
+
     pub async fn issue_token(
         &self,
         service_key: &str,
         request: IssueTokenRequest,
         ip_address: String,
     ) -> Result<IssueTokenResponse> {
+        if self.oidc_required {
+            return Err(ServerError::Unauthorized("OIDC mode requires /auth/oidc/exchange".into()));
+        }
         debug!(
             "收到 token 签发请求: user_id={}, business_system_id={}, app_id={}",
             request.user_id, request.business_system_id, request.device_info.app_id
@@ -64,8 +74,8 @@ impl TokenIssueService {
         // 1. 验证 service key
         if !self.service_key_manager.verify(service_key).await {
             warn!(
-                "❌ 无效的 service key: {}，拒绝签发 token (business_system_id: {})",
-                service_key, request.business_system_id
+                "无效的 service key，拒绝签发 token (business_system_id: {})",
+                request.business_system_id
             );
             return Err(ServerError::Unauthorized("无效的 service key".to_string()));
         }

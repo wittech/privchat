@@ -1,0 +1,41 @@
+--- a/object/user.go
++++ b/object/user.go
+@@ -61,6 +61,16 @@
+ }
+ 
+ type User struct {
++	// PrivChat extensions are database-owned. Read-only XORM mappings keep
++	// older API payloads and AllCols updates from resetting IM identity/state.
++	// PostgreSQL migration 006 installs sequence/UUID defaults and triggers.
++	UserId           int64                  `xorm:"bigint unique <-" json:"userId"`
++	UserType         int16                  `xorm:"smallint <-" json:"userType"`
++	PrivacySettings  map[string]interface{} `xorm:"jsonb <-" json:"privacySettings"`
++	SyncVersion      int64                  `xorm:"bigint <-" json:"syncVersion"`
++	BusinessSystemId string                 `xorm:"varchar(64) <-" json:"businessSystemId"`
++	QrKey            string                 `xorm:"varchar(64) <-" json:"qrKey"`
++
+ 	Owner       string `xorm:"varchar(100) notnull pk" json:"owner"`
+ 	Name        string `xorm:"varchar(255) notnull pk" json:"name"`
+ 	CreatedTime string `xorm:"varchar(100) index" json:"createdTime"`
+--- a/object/init.go
++++ b/object/init.go
+@@ -145,7 +145,7 @@
+ 		DisplayName:        "Built-in Organization",
+ 		WebsiteUrl:         "https://example.com",
+ 		Favicon:            fmt.Sprintf("%s/img/casbin/favicon.ico", conf.GetConfigString("staticBaseUrl")),
+-		PasswordType:       "bcrypt",
++		PasswordType:       "pbkdf2-sm3",
+ 		PasswordOptions:    []string{"AtLeast6"},
+ 		CountryCodes:       []string{"US", "ES", "FR", "DE", "GB", "CN", "JP", "KR", "VN", "ID", "SG", "IN"},
+ 		DefaultAvatar:      fmt.Sprintf("%s/img/casbin.svg", conf.GetConfigString("staticBaseUrl")),
+--- a/object/organization.go
++++ b/object/organization.go
+@@ -404,7 +404,7 @@
+ 
+ 	organization.Owner = "admin"
+ 	if organization.PasswordType == "" {
+-		organization.PasswordType = "bcrypt"
++		organization.PasswordType = "pbkdf2-sm3"
+ 	}
+ 
+ 	organization.hashMasterPassword()

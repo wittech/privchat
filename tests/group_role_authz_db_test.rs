@@ -47,7 +47,7 @@ async fn seed(pool: &sqlx::PgPool) {
     cleanup(pool).await;
     for (uid, name) in [(OWNER, "role_owner"), (ADMIN, "role_admin"), (MEMBER, "role_member")] {
         sqlx::query(
-            "INSERT INTO privchat_users (user_id, username, display_name, qr_key) \
+            "INSERT INTO \"user\" (user_id, name, display_name, qr_key) \
              VALUES ($1, $2, $2, $3) ON CONFLICT (user_id) DO NOTHING",
         )
         .bind(uid)
@@ -358,7 +358,7 @@ async fn profile_rpc_allows_managers_only_and_preserves_patch_semantics() {
     let _guard = fixture_lock().lock().await;
     let Some((_, pool)) = service().await else { return; };
     seed(&pool).await;
-    sqlx::query("INSERT INTO privchat_users(user_id,username,qr_key) VALUES(1,'system','role-sys-test') ON CONFLICT(user_id) DO NOTHING")
+    sqlx::query("INSERT INTO \"user\" (owner, id, user_id, name, qr_key) VALUES ('privchat', gen_random_uuid()::text, 1, 'system', 'role-sys-test') ON CONFLICT(user_id) DO NOTHING")
         .execute(pool.as_ref()).await.expect("system sender");
     sqlx::query("INSERT INTO privchat_channels(channel_id,channel_type,group_id) VALUES($1,1,$1)")
         .bind(GROUP_ID).execute(pool.as_ref()).await.expect("real group channel");

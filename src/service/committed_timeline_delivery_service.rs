@@ -1201,8 +1201,7 @@ mod tests {
         for user_id in [SENDER_ID, RECIPIENT_ID] {
             sqlx::query(
                 r#"
-                INSERT INTO privchat_users (user_id, username, display_name, qr_key)
-                VALUES ($1, $2, $2, $3)
+                INSERT INTO "user" (owner, id, user_id, name, display_name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, $2, $2, $3)
                 ON CONFLICT (user_id) DO NOTHING
                 "#,
             )
@@ -1471,7 +1470,7 @@ mod tests {
             Err(ServerError::Duplicate(_))
         ));
         // Keep the old DEAD row but change current channel membership.
-        sqlx::query("INSERT INTO privchat_users (user_id, username, display_name, qr_key) VALUES ($1, 'dispatch-other', 'Other', 'dispatch-other') ON CONFLICT (user_id) DO NOTHING")
+        sqlx::query("INSERT INTO \"user\" (owner, id, user_id, name, display_name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, 'dispatch-other', 'Other', 'dispatch-other') ON CONFLICT (user_id) DO NOTHING")
             .bind(RECIPIENT_ID + 9)
             .execute(store.pool.as_ref())
             .await

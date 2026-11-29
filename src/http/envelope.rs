@@ -38,7 +38,7 @@
 //! async fn create_user(...) -> ApiResult<serde_json::Value> {
 //!     // ... 业务逻辑 ...
 //!     Ok(ApiEnvelope::ok(serde_json::json!({
-//!         "user_id": user.id,
+//!         "user_id": user.user_id,
 //!         "created": true,
 //!     })))
 //! }

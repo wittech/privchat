@@ -12,10 +12,11 @@ async fn setup(name: &str) -> (common::ScratchDatabase, CallService) {
     privchat::migrate::apply_pending(&mut conn, |_| {})
         .await
         .unwrap();
+    common::prepare_native_users(&mut conn).await;
     drop(conn);
     let pool = PgPool::connect(&db.url()).await.unwrap();
     for id in 1..=20i64 {
-        sqlx::query("INSERT INTO privchat_users(user_id,username,qr_key) VALUES($1,$2,$2)")
+        sqlx::query("INSERT INTO \"user\" (owner, id, user_id, name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, $2, $2)")
             .bind(id)
             .bind(format!("calltest{id}"))
             .execute(&pool)

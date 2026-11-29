@@ -375,7 +375,7 @@ impl ChatServer {
 
         // 🔌 初始化数据库连接（必须在其他组件之前）
         info!("🔌 初始化数据库连接...");
-        let database = Database::new_with_config(&config.database_url, &config.database)
+        let database = Database::new_with_user_table(&config.database_url, &config.database, config.account.user_table())
             .await
             .map_err(|e| ServerError::Internal(format!("数据库连接失败: {}", e)))?;
         let database = Arc::new(database);
@@ -384,7 +384,16 @@ impl ChatServer {
         // 📦 初始化 Repository 层
         info!("📦 初始化 Repository 层...");
         let pool = Arc::new(database.pool().clone());
-        let user_repository = Arc::new(UserRepository::new(pool.clone()));
+        UserRepository::validate_directory(pool.as_ref(),config.account.user_table()).await?;
+        config.account.validate().map_err(|e| ServerError::Validation(e.to_string()))?;
+        let casdoor_auth = if let Some(oidc) = config.account.oidc.clone() {
+            let auth = Arc::new(crate::auth::casdoor::CasdoorAuth::new(oidc, pool.clone())
+                .map_err(|e| ServerError::Validation(format!("Casdoor initialization failed: {e}")))?);
+            auth.check_directory().await?;
+            Some(auth)
+        } else { None };
+        let user_repository = Arc::new(UserRepository::new(pool.clone())
+            .with_external_identity(true));
         let channel_repository = Arc::new(PgChannelRepository::new(pool.clone()));
         let message_repository = Arc::new(PgMessageRepository::new(pool.clone()));
         info!("✅ Repository 层初始化完成");
@@ -423,7 +432,6 @@ impl ChatServer {
                     system_user.display_name = Some(system_user_def.display_name.clone());
                     system_user.user_type = 1; // 系统用户类型
                                                // 系统用户不需要密码
-                    system_user.password_hash = None;
 
                     match user_repository.create_with_id(&system_user).await {
                         Ok(_) => {
@@ -536,7 +544,7 @@ impl ChatServer {
             service_key_manager.clone(), // 使用 clone，因为后面还需要用到
             device_manager.clone(),
             Some(device_manager_db.clone()),
-        ));
+        ).with_oidc_required(casdoor_auth.is_some()));
         info!("✅ Token 签发服务初始化完成");
         info!("✅ 认证系统初始化完成");
 
@@ -888,8 +896,13 @@ impl ChatServer {
                 config.jwt.issuer.clone(),
                 config.jwt.access_ttl_secs,
                 config.jwt.refresh_ttl_secs,
-            ));
+            ).with_casdoor(casdoor_auth.clone()));
         info!("✅ UnifiedTokenService 创建完成（issue/refresh/introspect/revoke 端点已生效）");
+        {
+            crate::service::casdoor_directory_watch::start(pool.as_ref(), cache_manager.clone(),
+                connection_manager.clone(), auth_session_manager.clone()).await
+                .map_err(|e| ServerError::Database(format!("Casdoor directory watch failed: {e}")))?;
+        }
 
         // 5. 将 EventBus 传递给 SendMessageHandler
         // 注意：SendMessageHandler 需要支持设置 event_bus

@@ -7,7 +7,6 @@
 
 //! `account/bot/follow` handler (spec §3.1).
 
-use crate::model::user::UserStatus;
 use crate::rpc::error::{RpcError, RpcResult};
 use crate::rpc::RpcServiceContext;
 use crate::server_event::types::ServerEvent;
@@ -59,7 +58,7 @@ pub async fn handle(
             format!("user {} is not a bot", bot_user_id),
         ));
     }
-    if !matches!(target.status, UserStatus::Active) {
+    if target.is_forbidden || target.is_deleted {
         return Err(RpcError::from_code(
             ErrorCode::BotDisabled,
             format!("bot {} is disabled", bot_user_id),

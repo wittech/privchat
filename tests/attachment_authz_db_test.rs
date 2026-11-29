@@ -71,9 +71,8 @@ async fn ensure_user(pool: &sqlx::PgPool, user_id: i64, username: &str) {
     let qr_key = privchat::rpc::qr::generate_qr_key();
     sqlx::query(
         r#"
-        INSERT INTO privchat_users (user_id, username, display_name, qr_key)
-        VALUES ($1, $2, $2, $3)
-        ON CONFLICT (user_id) DO UPDATE SET username = EXCLUDED.username
+        INSERT INTO "user" (owner, id, user_id, name, display_name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, $2, $2, $3)
+        ON CONFLICT (user_id) DO UPDATE SET name = EXCLUDED.name
         "#,
     )
     .bind(user_id)
@@ -245,7 +244,7 @@ async fn cleanup(pool: &sqlx::PgPool, file_repo: &FileUploadRepository) {
         .execute(pool)
         .await;
     for uid in [MEMBER_UID, UPLOADER_UID, STRANGER_UID] {
-        let _ = sqlx::query("DELETE FROM privchat_users WHERE user_id = $1")
+        let _ = sqlx::query("DELETE FROM \"user\" WHERE user_id = $1")
             .bind(uid)
             .execute(pool)
             .await;

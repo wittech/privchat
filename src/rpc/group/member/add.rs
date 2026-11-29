@@ -33,7 +33,7 @@ async fn resolve_display_name(services: &RpcServiceContext, user_id: u64) -> Str
         .await
         .ok()
         .flatten()
-        .and_then(|u| u.display_name.or(u.username))
+        .and_then(|u| u.display_name.or(u.name))
         .unwrap_or_else(|| user_id.to_string())
 }
 

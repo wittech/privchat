@@ -26,7 +26,6 @@ use tracing::info;
 use crate::auth::DeviceManagerDb;
 use crate::error::{Result, ServerError};
 use crate::infra::ConnectionManager;
-use crate::model::user::UserStatus;
 use crate::repository::{PgMessageRepository, UserRepository};
 use crate::service::ChannelService;
 
@@ -87,10 +86,11 @@ impl AdminService {
             .map_err(|e| ServerError::Database(format!("查询用户失败: {}", e)))?
             .ok_or_else(|| ServerError::NotFound(format!("用户 {} 不存在", user_id)))?;
 
-        let previous_status = user.status.to_i16();
+        let previous_status = user.status().to_i16();
 
         // 2. 设置为 Suspended
-        user.status = UserStatus::Suspended;
+        user.is_forbidden = true;
+        user.updated_time = chrono::Utc::now();
         self.user_repository
             .update(&user)
             .await
@@ -131,9 +131,10 @@ impl AdminService {
             .map_err(|e| ServerError::Database(format!("查询用户失败: {}", e)))?
             .ok_or_else(|| ServerError::NotFound(format!("用户 {} 不存在", user_id)))?;
 
-        let previous_status = user.status.to_i16();
+        let previous_status = user.status().to_i16();
 
-        user.status = UserStatus::Active;
+        user.is_forbidden = false;
+        user.updated_time = chrono::Utc::now();
         self.user_repository
             .update(&user)
             .await
@@ -234,11 +235,11 @@ impl AdminService {
 
         // 群公告里需要一个可读名字；display_name → username → "用户{uid}"。
         // 这里只用于**公告文案**（不是 wire username 字段），所以保留兜底是 OK 的。
-        let id_fallback = format!("用户{}", user.id);
+        let id_fallback = format!("用户{}", user.user_id);
         let display_name: &str = user
             .display_name
             .as_deref()
-            .or(user.username.as_deref())
+            .or(user.name.as_deref())
             .unwrap_or(&id_fallback);
 
         // 2. 添加用户到群组

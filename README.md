@@ -2,6 +2,8 @@
 
 [English](README.md) | [简体中文](README.zh-Hans.md)
 
+User identity is stored exclusively in the physical Casdoor `user` table. Complete the [Casdoor migration](docs/CASDOOR_INTEGRATION.md) before starting the server; local password registration and login are no longer provided.
+
 A high-performance, secure instant messaging server built with Rust.
 
 ## 🎯 Vision

@@ -20,12 +20,29 @@ connection_timeout = 300
 heartbeat_interval = 60
 handler_max_inflight = 2000
 
-# 账号体系归属。BUILTIN = server 内置注册/登录/refresh；
-# PLATFORM = 账号托管于 privchat platform（如 privchat-application），
-# server 端用户面 RPC（account/auth/login | account/user/register | account/auth/refresh）一律 forbidden。
-# 也可通过 env 覆盖：PRIVCHAT_ACCOUNT_MODE=BUILTIN | PLATFORM
+# 用户资料始终直接存储在 Casdoor user 表。
+# PLATFORM 由可信应用后端签发 IM 令牌；OIDC 校验 Casdoor access token 后换票。
+# 本地用户名/密码注册、登录和密码 refresh RPC 已移除。
+# PRIVCHAT_ACCOUNT_MODE=PLATFORM | OIDC
 [account]
-mode = "BUILTIN"
+mode = "PLATFORM"
+
+# All account modes use the physical Casdoor user table.
+user_table = "public.user"
+
+# Complete docs/CASDOOR_INTEGRATION.md
+# cutover first, then change mode to "OIDC" and enable this block.
+# [account.oidc]
+# endpoint = "https://id.example.com"
+# issuer = "https://id.example.com"
+# client_id = "<Casdoor application client ID>"
+# client_secret_env = "CASDOOR_CLIENT_SECRET"
+# certificate_path = "keys/casdoor-signing-cert.pem"
+# organization = "example-org"
+# application = "privchat"
+# user_table = "casdoor.user" # physical user table; schema can vary
+# required_scope = "openid"
+# max_inflight = 64
 
 # Calls are opt-in. New direct calls require peer; groups require LiveKit.
 # capability.peer_enabled and capability.livekit_enabled gate the two UI entries.

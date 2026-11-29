@@ -1143,7 +1143,7 @@ impl PgMessageRepository {
     ) -> Result<(Vec<serde_json::Value>, u32), DatabaseError> {
         let offset = (page - 1) * page_size;
 
-        // JOIN privchat_users 把发送方展示名一并带回：admin 的会话视图否则只能
+        // JOIN Casdoor user 把发送方展示名一并带回：admin 的会话视图否则只能
         // 显示 sender_id，或者反过来先把整份群花名册拉下来自己拼——后者正是
         // 群成员分页要消灭的东西。
         let mut sql = String::from(
@@ -1166,11 +1166,11 @@ impl PgMessageRepository {
                 m.revoked_at,
                 m.revoked_by,
                 m.read_detail_expires_at,
-                u.username as sender_username,
+                u.name as sender_username,
                 u.display_name as sender_display_name,
-                u.avatar_url as sender_avatar_url
+                u.avatar as sender_avatar_url
             FROM privchat_messages m
-            LEFT JOIN privchat_users u ON u.user_id = m.sender_id
+            LEFT JOIN "user" u ON u.user_id = m.sender_id
             WHERE 1=1
             "#,
         );
@@ -1294,9 +1294,9 @@ impl PgMessageRepository {
             AND NOT EXISTS (SELECT 1 FROM privchat_messages m WHERE m.channel_id=c.channel_id AND m.message_id=c.server_msg_id)")
             .bind(channel_id as i64).bind(anchor).fetch_one(self.pool.as_ref()).await.map_err(db)?;
         let rows = sqlx::query_as::<_, MessageRow>(
-            "SELECT m.*, u.username AS sender_username,
-            u.display_name AS sender_display_name,u.avatar_url AS sender_avatar_url
-            FROM privchat_messages m LEFT JOIN privchat_users u ON u.user_id=m.sender_id
+            "SELECT m.*, u.name AS sender_username,
+            u.display_name AS sender_display_name,u.avatar AS sender_avatar_url
+            FROM privchat_messages m LEFT JOIN \"user\" u ON u.user_id=m.sender_id
             WHERE m.channel_id=$1 AND m.pts>$2 AND m.pts<$3 ORDER BY m.pts ASC LIMIT $4",
         )
         .bind(channel_id as i64)
@@ -1514,7 +1514,7 @@ struct MessageRow {
     revoked_at: Option<i64>,
     revoked_by: Option<i64>,
     read_detail_expires_at: Option<i64>,
-    /// LEFT JOIN privchat_users 带回：发送方账号已删除时为 None。
+    /// LEFT JOIN Casdoor user 带回：发送方账号已删除时为 None。
     #[sqlx(default)]
     sender_username: Option<String>,
     #[sqlx(default)]
@@ -2606,8 +2606,7 @@ mod atomic_dispatch_tests {
     async fn ensure_user(repo: &PgMessageRepository, user_id: i64) {
         sqlx::query(
             r#"
-            INSERT INTO privchat_users (user_id, username, display_name, qr_key)
-            VALUES ($1, $2, $2, $3)
+            INSERT INTO "user" (owner, id, user_id, name, display_name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, $2, $2, $3)
             ON CONFLICT (user_id) DO NOTHING
             "#,
         )
@@ -2707,7 +2706,7 @@ mod atomic_dispatch_tests {
             .bind(CH)
             .execute(repo.pool())
             .await;
-        let _ = sqlx::query("DELETE FROM privchat_users WHERE user_id = $1")
+        let _ = sqlx::query("DELETE FROM \"user\" WHERE user_id = $1")
             .bind(CH)
             .execute(repo.pool())
             .await;
@@ -3384,10 +3383,9 @@ mod client_search_tests {
     }
 
     async fn ensure_user(repo: &PgMessageRepository, user_id: u64) {
-        // privchat_users.qr_key NOT NULL 且 username varchar(16)
+        // Casdoor user.qr_key NOT NULL 且 username varchar(16)
         let _ = sqlx::query(
-            "INSERT INTO privchat_users (user_id, username, display_name, qr_key)
-             VALUES ($1, $2, $2, $3) ON CONFLICT (user_id) DO NOTHING",
+            "INSERT INTO \"user\" (owner, id, user_id, name, display_name, qr_key) VALUES ('privchat', gen_random_uuid()::text, $1, $2, $2, $3) ON CONFLICT (user_id) DO NOTHING",
         )
         .bind(user_id as i64)
         .bind(format!("st{}", user_id % 1_000_000))

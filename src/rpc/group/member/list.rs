@@ -142,7 +142,7 @@ pub async fn handle(
                     // PROFILE_VISIBILITY: username remains visible only to the user themself.
                     let username = if member.user_id == request.user_id {
                         profile
-                            .and_then(|profile| non_blank(profile.username.as_deref()))
+                            .and_then(|profile| non_blank(profile.name.as_deref()))
                             .unwrap_or_default()
                             .to_owned()
                     } else {
@@ -159,7 +159,7 @@ pub async fn handle(
                         alias,
                         username,
                         nickname,
-                        avatar_url: profile.and_then(|profile| profile.avatar_url.clone()),
+                        avatar_url: profile.and_then(|profile| profile.avatar.clone()),
                         user_type: profile.map(|profile| profile.user_type).unwrap_or_default(),
                         // Stable lowercase role contract for every client permission gate.
                         role: wire_role(member.role),

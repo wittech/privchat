@@ -18,10 +18,10 @@
 // 认证模块 - 提供JWT签发、验证和设备管理功能
 
 pub mod device_id;
+pub mod casdoor;
 pub mod device_manager;
 pub mod device_manager_db;
 pub mod models;
-pub mod password;
 pub mod service_key_manager;
 pub mod session_state;
 pub mod token;
@@ -41,7 +41,6 @@ pub use models::{
     Device, DeviceInfo, DeviceItem, DeviceListResponse, DeviceType, IssueTokenRequest,
     IssueTokenResponse, ServiceKeyConfig,
 };
-pub use password::{hash_password, verify_password, PASSWORD_COST};
 pub use service_key_manager::{ServiceKeyManager, ServiceKeyStrategy};
 pub use session_state::{KickReason, KickedDevice, SessionState, SessionVerifyResult};
 pub use token::TokenAuth;
