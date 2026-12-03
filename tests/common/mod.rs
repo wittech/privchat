@@ -10,36 +10,32 @@ use sqlx::{Connection, Executor, PgConnection};
 
 /// 一个用完即毁的数据库。
 pub struct ScratchDatabase {
-    base: String,
+    admin_url: String,
     name: String,
 }
 
 impl ScratchDatabase {
     pub async fn create(name: &str) -> Option<Self> {
         let url = privchat::require_test_database_url()?;
-        let (base, _) = url
-            .rsplit_once('/')
-            .expect("url must carry a database name");
         // 🔴 库名必须带进程 id。固定名字在两个 CI shard（或本地同时跑两次）时会撞上，
         // 而 `Drop` 会 `pg_terminate_backend` 掉"同名"库的全部连接——一组测试因此能
         // 把另一组正在跑的测试踢断，表现成随机的连接错误。
         let db = Self {
-            base: base.to_string(),
-            name: format!("privchat_run_{}_{name}", std::process::id()),
+            admin_url: url,
+            name: format!("privchat_run_{}_{}_{}", std::process::id(), name, &uuid::Uuid::new_v4().simple().to_string()[..8]),
         };
         db.recreate().await;
         Some(db)
     }
 
     async fn admin(&self) -> PgConnection {
-        PgConnection::connect(&format!("{}/postgres", self.base))
+        PgConnection::connect(&self.admin_url)
             .await
-            .expect("connect to postgres")
+            .expect("connect to configured maintenance database")
     }
 
     async fn recreate(&self) {
         let mut admin = self.admin().await;
-        Self::force_drop(&mut admin, &self.name).await;
         admin
             .execute(format!("CREATE DATABASE {}", self.name).as_str())
             .await
@@ -64,11 +60,13 @@ impl ScratchDatabase {
 
     /// 这个库的连接串。
     pub fn url(&self) -> String {
-        format!("{}/{}", self.base, self.name)
+        let mut url=url::Url::parse(&self.admin_url).expect("valid PostgreSQL URL");
+        url.set_path(&format!("/{}",self.name));
+        url.to_string()
     }
 
     pub async fn connect(&self) -> PgConnection {
-        PgConnection::connect(&format!("{}/{}", self.base, self.name))
+        PgConnection::connect(&self.url())
             .await
             .expect("connect")
     }
@@ -76,7 +74,7 @@ impl ScratchDatabase {
 
 impl Drop for ScratchDatabase {
     fn drop(&mut self) {
-        let base = self.base.clone();
+        let admin_url = self.admin_url.clone();
         let name = self.name.clone();
         // Drop 里不能 await，另起一个 runtime 收尾。
         std::thread::spawn(move || {
@@ -85,7 +83,7 @@ impl Drop for ScratchDatabase {
                 .build()
                 .expect("runtime");
             rt.block_on(async move {
-                if let Ok(mut admin) = PgConnection::connect(&format!("{base}/postgres")).await {
+                if let Ok(mut admin) = PgConnection::connect(&admin_url).await {
                     ScratchDatabase::force_drop(&mut admin, &name).await;
                 }
             });

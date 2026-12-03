@@ -1,0 +1,1783 @@
+{
+  "date": "2026-12-01",
+  "timezone": "Asia/Shanghai",
+  "organization": "organization_hn",
+  "identity_rule": "Casdoor(owner,id) -> PrivChat numeric user_id",
+  "databases": {
+    "privchat": {
+      "tables": [
+        {
+          "schemaname": "public",
+          "tablename": "privchat_attachment_objects"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_blacklist"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_bot_follow"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_call_commands"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_call_effects"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_call_peer_commands"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_call_peer_events"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_call_peer_rates"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_call_push_devices"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_call_push_outbox"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_calls"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_channel_membership_interval"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_channel_participants"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_channel_pts"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_channel_read_cursor"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_channels"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_client_msg_registry"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_commit_log"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_component_config"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_device_sync_state"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_devices"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_directory_inbox"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_file_uploads"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_friendships"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_group_join_requests"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_group_members"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_group_pinned_messages"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_groups"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_login_logs"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_message_dedup"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_message_delivery_receipts"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_message_dispatch_outbox"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_message_dispatch_recipient"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_message_file_refs"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_message_reactions"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_messages"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_messages_2026_01"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_messages_2026_02"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_messages_2026_03"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_messages_2026_04"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_messages_default"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_migrations"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_offline_message_queue"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_platform_settings"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_read_receipts"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_refresh_tokens"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_room_access_revocations"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_room_policies"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_timeline_recovery_audit"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_user_channels"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_user_devices"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_user_last_seen"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privchat_user_settings"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "user"
+        }
+      ],
+      "table_count": 54,
+      "user_columns": [
+        {
+          "column_name": "user_id",
+          "data_type": "bigint",
+          "is_nullable": "NO"
+        },
+        {
+          "column_name": "owner",
+          "data_type": "character varying",
+          "is_nullable": "NO"
+        },
+        {
+          "column_name": "id",
+          "data_type": "character varying",
+          "is_nullable": "NO"
+        },
+        {
+          "column_name": "name",
+          "data_type": "character varying",
+          "is_nullable": "NO"
+        },
+        {
+          "column_name": "phone",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "email",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "display_name",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "avatar",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "is_forbidden",
+          "data_type": "boolean",
+          "is_nullable": "NO"
+        },
+        {
+          "column_name": "is_deleted",
+          "data_type": "boolean",
+          "is_nullable": "NO"
+        },
+        {
+          "column_name": "created_time",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "updated_time",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "last_signin_time",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "user_type",
+          "data_type": "smallint",
+          "is_nullable": "NO"
+        },
+        {
+          "column_name": "privacy_settings",
+          "data_type": "jsonb",
+          "is_nullable": "NO"
+        },
+        {
+          "column_name": "sync_version",
+          "data_type": "bigint",
+          "is_nullable": "NO"
+        },
+        {
+          "column_name": "business_system_id",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "qr_key",
+          "data_type": "character varying",
+          "is_nullable": "NO"
+        }
+      ],
+      "user_constraints": [
+        {
+          "conname": "user_id_check",
+          "contype": "c",
+          "definition": "CHECK (((id)::text <> ''::text))"
+        },
+        {
+          "conname": "user_owner_id_key",
+          "contype": "u",
+          "definition": "UNIQUE (owner, id)"
+        },
+        {
+          "conname": "user_pkey",
+          "contype": "p",
+          "definition": "PRIMARY KEY (user_id)"
+        },
+        {
+          "conname": "user_qr_key_key",
+          "contype": "u",
+          "definition": "UNIQUE (qr_key)"
+        },
+        {
+          "conname": "user_user_id_check",
+          "contype": "c",
+          "definition": "CHECK ((user_id > 0))"
+        },
+        {
+          "conname": "user_user_type_check",
+          "contype": "c",
+          "definition": "CHECK (((user_type >= 0) AND (user_type <= 3)))"
+        }
+      ],
+      "user_indexes": [
+        {
+          "indexname": "ix_privchat_identity_name",
+          "indexdef": "CREATE INDEX ix_privchat_identity_name ON public.\"user\" USING btree (lower((name)::text))"
+        },
+        {
+          "indexname": "ix_privchat_identity_sync",
+          "indexdef": "CREATE INDEX ix_privchat_identity_sync ON public.\"user\" USING btree (sync_version)"
+        },
+        {
+          "indexname": "user_owner_id_key",
+          "indexdef": "CREATE UNIQUE INDEX user_owner_id_key ON public.\"user\" USING btree (owner, id)"
+        },
+        {
+          "indexname": "user_pkey",
+          "indexdef": "CREATE UNIQUE INDEX user_pkey ON public.\"user\" USING btree (user_id)"
+        },
+        {
+          "indexname": "user_qr_key_key",
+          "indexdef": "CREATE UNIQUE INDEX user_qr_key_key ON public.\"user\" USING btree (qr_key)"
+        }
+      ],
+      "user_count": 0,
+      "migrations": [
+        {
+          "name": "001_baseline",
+          "content_sha256": "5da061b943de7482448c8d64b12709dc521d777416280da904044ff9b58b727a"
+        },
+        {
+          "name": "002_data",
+          "content_sha256": "b60ca92dd8899ceb8f0a1a14967db0675ecaeecfdcea2552f9da655dab56f52f"
+        },
+        {
+          "name": "003_search_tokens_linear",
+          "content_sha256": "2a96615943c0cd78a252a2d042240a6eadbe6d27f9a5b440331fb942653aa474"
+        },
+        {
+          "name": "004_drop_redundant_sender_time_index",
+          "content_sha256": "c32823c102f4221365f7d3221875387a90d0a162a401281973e6d230319a0192"
+        },
+        {
+          "name": "005_timeline_recovery_audit",
+          "content_sha256": "bd0d6eae2164cb92a5a1283813e0024ec3c3ab68523b707c2c2cce59bddfd4d9"
+        },
+        {
+          "name": "006_casdoor_user_cutover",
+          "content_sha256": "b4a97f7cec92cf7c7f09be874610a81d1d0dc5b8f0d30d1ad687aae74e5e5014"
+        },
+        {
+          "name": "007_split_identity",
+          "content_sha256": "d74bac03d70832cca0464a16d6bec124a44dd31190f8597e85e71f3b7442aadf"
+        }
+      ],
+      "user_foreign_keys": [
+        {
+          "relation": "privchat_blacklist",
+          "conname": "privchat_blacklist_blocked_user_id_fkey"
+        },
+        {
+          "relation": "privchat_blacklist",
+          "conname": "privchat_blacklist_user_id_fkey"
+        },
+        {
+          "relation": "privchat_channel_participants",
+          "conname": "privchat_channel_participants_user_id_fkey"
+        },
+        {
+          "relation": "privchat_channels",
+          "conname": "privchat_channels_direct_user1_id_fkey"
+        },
+        {
+          "relation": "privchat_channels",
+          "conname": "privchat_channels_direct_user2_id_fkey"
+        },
+        {
+          "relation": "privchat_client_msg_registry",
+          "conname": "privchat_client_msg_registry_sender_id_fkey"
+        },
+        {
+          "relation": "privchat_commit_log",
+          "conname": "privchat_commit_log_sender_id_fkey"
+        },
+        {
+          "relation": "privchat_device_sync_state",
+          "conname": "privchat_device_sync_state_user_id_fkey"
+        },
+        {
+          "relation": "privchat_devices",
+          "conname": "privchat_devices_user_id_fkey"
+        },
+        {
+          "relation": "privchat_friendships",
+          "conname": "privchat_friendships_friend_id_fkey"
+        },
+        {
+          "relation": "privchat_friendships",
+          "conname": "privchat_friendships_user_id_fkey"
+        },
+        {
+          "relation": "privchat_group_members",
+          "conname": "privchat_group_members_user_id_fkey"
+        },
+        {
+          "relation": "privchat_groups",
+          "conname": "privchat_groups_owner_id_fkey"
+        },
+        {
+          "relation": "privchat_login_logs",
+          "conname": "privchat_login_logs_user_id_fkey"
+        },
+        {
+          "relation": "privchat_message_reactions",
+          "conname": "privchat_message_reactions_user_id_fkey"
+        },
+        {
+          "relation": "privchat_messages",
+          "conname": "privchat_messages_revoked_by_fkey"
+        },
+        {
+          "relation": "privchat_messages",
+          "conname": "privchat_messages_sender_id_fkey"
+        },
+        {
+          "relation": "privchat_offline_message_queue",
+          "conname": "privchat_offline_message_queue_user_id_fkey"
+        },
+        {
+          "relation": "privchat_read_receipts",
+          "conname": "privchat_read_receipts_user_id_fkey"
+        },
+        {
+          "relation": "privchat_user_channels",
+          "conname": "privchat_user_channels_user_id_fkey"
+        },
+        {
+          "relation": "privchat_user_last_seen",
+          "conname": "privchat_user_last_seen_user_id_fkey"
+        },
+        {
+          "relation": "privchat_user_settings",
+          "conname": "privchat_user_settings_user_id_fkey"
+        }
+      ]
+    },
+    "casdoor": {
+      "tables": [
+        {
+          "schemaname": "privchat_integration",
+          "tablename": "directory_events"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "access_review"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "access_review_item"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "adapter"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "agent"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "application"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "business_api_catalog"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "casbin_rule"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "cert"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "cert_login_ticket"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "consent_log"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "coupon"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "coupon_usage"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "device"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "enforcer"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "entry"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "flow"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "flow_run"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "form"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "group"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "integration"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "invitation"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "key"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "ldap"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "magic_link"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "mcp_approval"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "mcp_change"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "mcp_record"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "mfa_step_up"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "mfa_totp_step"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "migration"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "model"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "order"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "organization"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "password_history"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "payment"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "permission"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "plan"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "pricing"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privileged_account"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "privileged_request"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "product"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "provider"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "provisioned_account"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "provisioning_task"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "radius_accounting"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "radius_client"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "record"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "resource"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "role"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "rule"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "saml_session"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "server"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "session"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "setting"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "signin_risk_event"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "signin_trace"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "site"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "subscription"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "syncer"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "third_party_link"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "ticket"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "token"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "transaction"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "user"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "verification_record"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "webhook"
+        },
+        {
+          "schemaname": "public",
+          "tablename": "webhook_event"
+        }
+      ],
+      "table_count": 68,
+      "user_columns": [
+        {
+          "column_name": "user_id",
+          "data_type": "bigint",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "user_type",
+          "data_type": "smallint",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "privacy_settings",
+          "data_type": "jsonb",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "sync_version",
+          "data_type": "bigint",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "business_system_id",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "qr_key",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "owner",
+          "data_type": "character varying",
+          "is_nullable": "NO"
+        },
+        {
+          "column_name": "name",
+          "data_type": "character varying",
+          "is_nullable": "NO"
+        },
+        {
+          "column_name": "created_time",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "updated_time",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "deleted_time",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "id",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "external_id",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "type",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "password",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "password_salt",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "password_type",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "display_name",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "first_name",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "last_name",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "avatar",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "avatar_type",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "permanent_avatar",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "email",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "email_verified",
+          "data_type": "boolean",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "phone",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "country_code",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "region",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "location",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "address",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "addresses",
+          "data_type": "bytea",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "affiliation",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "title",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "id_card_type",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "id_card",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "real_name",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "is_verified",
+          "data_type": "boolean",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "homepage",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "bio",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "tag",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "language",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "gender",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "birthday",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "education",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "score",
+          "data_type": "integer",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "karma",
+          "data_type": "integer",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "ranking",
+          "data_type": "integer",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "balance",
+          "data_type": "double precision",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "balance_credit",
+          "data_type": "double precision",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "currency",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "balance_currency",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "is_default_avatar",
+          "data_type": "boolean",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "is_online",
+          "data_type": "boolean",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "is_admin",
+          "data_type": "boolean",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "is_forbidden",
+          "data_type": "boolean",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "is_deleted",
+          "data_type": "boolean",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "pending_approval",
+          "data_type": "boolean",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "signup_application",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "hash",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "pre_hash",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "register_type",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "register_source",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "access_token",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "original_token",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "original_refresh_token",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "created_ip",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "last_signin_time",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "last_signin_ip",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "github",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "google",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "qq",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "wechat",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "facebook",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "dingtalk",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "weibo",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "gitee",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "linkedin",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "wecom",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "lark",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "gitlab",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "adfs",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "baidu",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "alipay",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "casdoor",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "infoflow",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "apple",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "azuread",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "azureadb2c",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "slack",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "steam",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "bilibili",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "okta",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "douyin",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "kwai",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "line",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "amazon",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "auth0",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "battlenet",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "bitbucket",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "box",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "cloudfoundry",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "dailymotion",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "deezer",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "digitalocean",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "discord",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "dropbox",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "eveonline",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "fitbit",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "gitea",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "heroku",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "influxcloud",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "instagram",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "intercom",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "kakao",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "lastfm",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "mailru",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "meetup",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "microsoftonline",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "naver",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "nextcloud",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "onedrive",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "oura",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "patreon",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "paypal",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "salesforce",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "shopify",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "soundcloud",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "spotify",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "strava",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "stripe",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "telegram",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "tiktok",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "tumblr",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "twitch",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "twitter",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "typetalk",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "uber",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "vk",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "wepay",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "xero",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "yahoo",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "yammer",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "yandex",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "zoom",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "oidc",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "custom",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "custom2",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "custom3",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "custom4",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "custom5",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "custom6",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "custom7",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "custom8",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "custom9",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "custom10",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "webauthnCredentials",
+          "data_type": "bytea",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "preferred_mfa_type",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "recovery_codes",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "totp_secret",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "mfa_phone_enabled",
+          "data_type": "boolean",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "mfa_email_enabled",
+          "data_type": "boolean",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "mfa_radius_enabled",
+          "data_type": "boolean",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "mfa_radius_username",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "mfa_radius_provider",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "mfa_push_enabled",
+          "data_type": "boolean",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "mfa_push_receiver",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "mfa_push_provider",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "invitation",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "invitation_code",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "face_ids",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "cart",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "ldap",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "uid_number",
+          "data_type": "integer",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "properties",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "roles",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "permissions",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "groups",
+          "data_type": "text",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "last_change_password_time",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "last_signin_wrong_time",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "signin_wrong_times",
+          "data_type": "integer",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "managedAccounts",
+          "data_type": "bytea",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "mfaAccounts",
+          "data_type": "bytea",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "mfa_items",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "mfa_remember_deadline",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "need_update_password",
+          "data_type": "boolean",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "ip_whitelist",
+          "data_type": "character varying",
+          "is_nullable": "YES"
+        },
+        {
+          "column_name": "application_scopes",
+          "data_type": "text",
+          "is_nullable": "YES"
+        }
+      ],
+      "user_constraints": [
+        {
+          "conname": "user_pkey",
+          "contype": "p",
+          "definition": "PRIMARY KEY (owner, name)"
+        }
+      ],
+      "user_indexes": [
+        {
+          "indexname": "IDX_user_created_time",
+          "indexdef": "CREATE INDEX \"IDX_user_created_time\" ON public.\"user\" USING btree (created_time)"
+        },
+        {
+          "indexname": "IDX_user_email",
+          "indexdef": "CREATE INDEX \"IDX_user_email\" ON public.\"user\" USING btree (email)"
+        },
+        {
+          "indexname": "IDX_user_external_id",
+          "indexdef": "CREATE INDEX \"IDX_user_external_id\" ON public.\"user\" USING btree (external_id)"
+        },
+        {
+          "indexname": "IDX_user_id",
+          "indexdef": "CREATE INDEX \"IDX_user_id\" ON public.\"user\" USING btree (id)"
+        },
+        {
+          "indexname": "IDX_user_id_card",
+          "indexdef": "CREATE INDEX \"IDX_user_id_card\" ON public.\"user\" USING btree (id_card)"
+        },
+        {
+          "indexname": "IDX_user_invitation",
+          "indexdef": "CREATE INDEX \"IDX_user_invitation\" ON public.\"user\" USING btree (invitation)"
+        },
+        {
+          "indexname": "IDX_user_invitation_code",
+          "indexdef": "CREATE INDEX \"IDX_user_invitation_code\" ON public.\"user\" USING btree (invitation_code)"
+        },
+        {
+          "indexname": "IDX_user_phone",
+          "indexdef": "CREATE INDEX \"IDX_user_phone\" ON public.\"user\" USING btree (phone)"
+        },
+        {
+          "indexname": "IDX_user_uid_number",
+          "indexdef": "CREATE INDEX \"IDX_user_uid_number\" ON public.\"user\" USING btree (uid_number)"
+        },
+        {
+          "indexname": "UQE_user_user_id",
+          "indexdef": "CREATE UNIQUE INDEX \"UQE_user_user_id\" ON public.\"user\" USING btree (user_id)"
+        },
+        {
+          "indexname": "user_pkey",
+          "indexdef": "CREATE UNIQUE INDEX user_pkey ON public.\"user\" USING btree (owner, name)"
+        },
+        {
+          "indexname": "ux_privchat_casdoor_subject",
+          "indexdef": "CREATE UNIQUE INDEX ux_privchat_casdoor_subject ON public.\"user\" USING btree (owner, id) WHERE ((id IS NOT NULL) AND ((id)::text <> ''::text))"
+        }
+      ],
+      "user_count": 0,
+      "retained_legacy_im_columns": [
+        "user_id",
+        "user_type",
+        "privacy_settings",
+        "sync_version",
+        "business_system_id",
+        "qr_key"
+      ],
+      "outbox_sql_sha256": "da728bd612abb09f3ee99cd42d959cdea7221dd767ff280dbadd16d853b7b0a2"
+    }
+  },
+  "casdoor_initialization": "Built and ran object.InitAdapter/CreateTables from the local Casdoor source, including ee and ee/mcptools table registration; Go 1.27.4",
+  "privchat_initialization": "Applied repository SQL 001-007 using PostgreSQL advisory locking, per-migration transactions and SHA256 ledger matching src/migrate.rs; then enabled split directory",
+  "casdoor_source_modified": false,
+  "credentials": "omitted",
+  "scope": "Schema initialization only. No organization, account, OAuth application or business fixture data was imported.",
+  "pending": "Start Casdoor with PostgreSQL environment configuration, initialize/import organization_hn and users, configure OAuth if OIDC exchange is desired, and verify application end-to-end."
+}

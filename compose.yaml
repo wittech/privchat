@@ -1,0 +1,42 @@
+# External HighGo and Redis; no databases are created by build or up.
+services:
+  privchat:
+    image: privchat:local
+    build:
+      context: ..
+      dockerfile: privchat/Dockerfile
+    env_file: .env
+    restart: unless-stopped
+    init: true
+    ports:
+      - "9001:9001/tcp"
+      - "9001:9001/udp"
+      - "9080:9080/tcp"
+      - "9083:9083/tcp"
+      - "19090:9090/tcp"
+    volumes:
+      - type: bind
+        source: ./config.toml
+        target: /etc/privchat/config.toml
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./certs
+        target: /var/lib/privchat/certs
+        read_only: true
+        bind:
+          create_host_path: false
+      - privchat-storage:/var/lib/privchat/storage
+      - privchat-logs:/var/log/privchat
+      - ./.local/keys/jwt:/etc/privchat/keys/jwt:ro
+  migrate:
+    image: privchat:local
+    profiles: ["tools"]
+    env_file: .env
+    command: ["migrate"]
+    restart: "no"
+
+volumes:
+  privchat-storage:
+  privchat-logs:

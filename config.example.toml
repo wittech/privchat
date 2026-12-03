@@ -20,15 +20,21 @@ connection_timeout = 300
 heartbeat_interval = 60
 handler_max_inflight = 2000
 
-# 用户资料始终直接存储在 Casdoor user 表。
+# 用户主资料存储在 Casdoor user 表；独立数据库模式在 IM 库保留身份映射与展示投影。
 # PLATFORM 由可信应用后端签发 IM 令牌；OIDC 校验 Casdoor access token 后换票。
 # 本地用户名/密码注册、登录和密码 refresh RPC 已移除。
 # PRIVCHAT_ACCOUNT_MODE=PLATFORM | OIDC
 [account]
 mode = "PLATFORM"
 
-# All account modes use the physical Casdoor user table.
+# Casdoor physical table. In split mode this is in CASDOOR_DATABASE_URL.
 user_table = "public.user"
+
+# Separate Casdoor database; see the split-database section of docs/CASDOOR_INTEGRATION.md.
+# DATABASE_URL points at privchat; this environment variable points at casdoor.
+# [account.directory]
+# database_url_env = "CASDOOR_DATABASE_URL"
+# organization = "example-org"
 
 # Complete docs/CASDOOR_INTEGRATION.md
 # cutover first, then change mode to "OIDC" and enable this block.

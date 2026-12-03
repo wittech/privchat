@@ -155,10 +155,7 @@ impl UnifiedTokenService {
     }
 
     async fn ensure_user_active(&self, user_id: u64) -> Result<()> {
-        let active: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM \"user\" WHERE user_id=$1 AND (NOT COALESCE(is_forbidden,false) AND NOT COALESCE(is_deleted,false)))")
-            .bind(user_id as i64).fetch_one(self.devices.pool()).await
-            .map_err(|_| ServerError::Database("Account status lookup failed".into()))?;
+        let active = self.devices.ensure_directory_user_active(user_id).await?;
         if !active { return Err(ServerError::TokenRevoked); }
         Ok(())
     }

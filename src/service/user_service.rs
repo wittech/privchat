@@ -441,6 +441,7 @@ impl UserService {
             .await?
             .ok_or_else(|| ServerError::NotFound(format!("用户 {} 不存在", user_id)))?;
 
+        let requested_fields=params.clone();
         let UpdateUserAdminParams {
             username,
             display_name,
@@ -495,6 +496,16 @@ impl UserService {
         // profile 类字段不应 bump session_version；phone/密码等敏感字段的 session
         // bump 走专门路径（spec AUTH_SPEC §2.5）。
         user.updated_time = chrono::Utc::now();
+
+        if let Some(directory)=self.user_repository.directory() {
+            directory.update_admin_fields(user_id,
+                requested_fields.display_name.as_ref().map(|_|user.display_name.as_deref().unwrap_or("")),
+                requested_fields.email.as_ref().map(|_|user.email.as_deref().unwrap_or("")),
+                requested_fields.phone.as_ref().map(|_|user.phone.as_deref().unwrap_or("")),
+                requested_fields.avatar_url.as_ref().map(|_|user.avatar.as_deref().unwrap_or("")),
+                requested_fields.status).await?;
+            return self.find_by_id(user_id).await?.ok_or_else(||ServerError::UserNotFound(user_id.to_string()));
+        }
 
         match self.user_repository.update(&user).await {
             Ok(updated) => Ok(updated),

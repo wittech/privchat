@@ -91,9 +91,11 @@ impl AdminService {
         // 2. 设置为 Suspended
         user.is_forbidden = true;
         user.updated_time = chrono::Utc::now();
-        self.user_repository
-            .update(&user)
-            .await
+        if let Some(directory) = self.user_repository.directory() {
+            directory.update_admin_fields(user_id, None, None, None, None, Some(2)).await
+        } else {
+            self.user_repository.update(&user).await.map(|_| ())
+        }
             .map_err(|e| ServerError::Database(format!("更新用户状态失败: {}", e)))?;
 
         // 3. 撤销该用户的所有设备
@@ -135,9 +137,11 @@ impl AdminService {
 
         user.is_forbidden = false;
         user.updated_time = chrono::Utc::now();
-        self.user_repository
-            .update(&user)
-            .await
+        if let Some(directory) = self.user_repository.directory() {
+            directory.update_admin_fields(user_id, None, None, None, None, Some(0)).await
+        } else {
+            self.user_repository.update(&user).await.map(|_| ())
+        }
             .map_err(|e| ServerError::Database(format!("更新用户状态失败: {}", e)))?;
 
         info!("✅ 用户已解封: user_id={}", user_id);

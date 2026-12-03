@@ -4,6 +4,7 @@
 - `002_data.sql`: initial sequence state; no sample users or runtime configuration secrets.
 - `baseline.json`: baseline checksums and superseded pre-beta migration provenance.
 - `000_drop_all_tables.sql`: manual development reset only; excluded from embedded migrations.
+- `007_split_identity.sql`: installs the opt-in empty-database split-directory bootstrap and local event inbox. Call `privchat_enable_split_directory()` explicitly for a fresh IM database; install the separate outbox SQL in Casdoor. See `docs/CASDOOR_INTEGRATION.md`.
 
 Rebuild the binary and execute `privchat migrate` against a **fresh database**.
 The production runner owns locking, transactions, checksums and the migration

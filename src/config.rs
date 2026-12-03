@@ -371,6 +371,8 @@ pub struct AccountConfig {
     pub user_table: String,
     #[serde(default)]
     pub oidc: Option<crate::auth::casdoor::CasdoorConfig>,
+    #[serde(default)]
+    pub directory: Option<crate::repository::casdoor_directory::DirectoryConfig>,
 }
 
 impl Default for AccountConfig {
@@ -379,6 +381,7 @@ impl Default for AccountConfig {
             mode: AccountMode::Platform,
             user_table: default_user_table(),
             oidc: None,
+            directory: None,
         }
     }
 }
@@ -390,6 +393,13 @@ impl AccountConfig {
 
     pub fn validate(&self) -> Result<()> {
         crate::auth::casdoor::quoted_user_table(self.user_table())?;
+        if let Some(directory)=&self.directory {
+            anyhow::ensure!(!directory.database_url_env.is_empty() && !directory.organization.is_empty(),
+                "account.directory requires database_url_env and organization");
+            if let Some(oidc)=&self.oidc {
+                anyhow::ensure!(oidc.organization==directory.organization,"OIDC and directory organization must match");
+            }
+        }
         match (&self.mode, &self.oidc) {
             (AccountMode::Oidc, Some(oidc)) => oidc.validate(),
             (AccountMode::Oidc, None) => anyhow::bail!("account.mode=OIDC requires [account.oidc]"),
@@ -681,7 +691,7 @@ impl ServerConfig {
             self.admin_api_port = admin_port.parse().unwrap_or(self.admin_api_port);
         }
 
-        // 账号体系归属（BUILTIN | PLATFORM）
+        // 账号体系归属（BUILTIN | PLATFORM | OIDC）
         if let Ok(mode) = env::var("PRIVCHAT_ACCOUNT_MODE") {
             match mode.trim().to_ascii_uppercase().as_str() {
                 "BUILTIN" => self.account.mode = AccountMode::Builtin,
@@ -1436,6 +1446,7 @@ struct TomlAccountConfig {
     mode: Option<AccountMode>,
     user_table: Option<String>,
     oidc: Option<crate::auth::casdoor::CasdoorConfig>,
+    directory: Option<crate::repository::casdoor_directory::DirectoryConfig>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1931,6 +1942,7 @@ impl TryFrom<TomlConfig> for ServerConfig {
                 config.account.mode = mode;
             }
             config.account.oidc = account.oidc;
+            config.account.directory = account.directory;
             if let Some(table) = account.user_table { config.account.user_table = table; }
         }
 

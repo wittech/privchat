@@ -82,6 +82,11 @@ impl TokenIssueService {
 
         // 2. 验证请求参数
         Self::validate_request(&request)?;
+        if let Some(db) = &self.device_manager_db {
+            if !db.ensure_directory_user_active(request.user_id).await? {
+                return Err(ServerError::TokenRevoked);
+            }
+        }
 
         // 3. 处理设备ID：如果客户端提供则使用，否则自动生成
         let device_id = if let Some(ref client_device_id) = request.device_id {

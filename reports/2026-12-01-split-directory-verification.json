@@ -1,0 +1,73 @@
+{
+  "date": "2026-12-01",
+  "timezone": "Asia/Shanghai",
+  "architecture": {
+    "authority": "Casdoor native owner/id via a dedicated PostgreSQL pool",
+    "business": "PrivChat numeric user_id mapping, IM metadata, credentials for IM devices, and rebuildable native-profile projection",
+    "casdoor_user_extensions_required": false,
+    "consistency": "Durable remote outbox, local inbox/projection/revocation transaction, remote acknowledgement after local commit; asynchronous propagation"
+  },
+  "passed_on_highgo": [
+    "Two isolated scratch databases with Casdoor native user table lacking all six IM extension columns",
+    "Migrations 001 through 007 and opt-in split bootstrap",
+    "Bootstrap rejects populated legacy users and repeated initialization",
+    "22 user foreign keys point to the local numeric identity",
+    "Local projection contains no password columns",
+    "Remote profile update preserves IM privacy, QR key and numeric ID",
+    "Profile/admin UPDATE SQL extracted from production Rust targets native remote fields; self-profile update does not undo a ban",
+    "Ban followed immediately by unban still revokes devices and refresh tokens",
+    "Crash after local commit before remote acknowledgement replays idempotently",
+    "Password change emits credential-free events and revokes devices and refresh tokens",
+    "Remote hard deletion retains a local identity tombstone",
+    "Late-committing remote transaction is consumed after earlier committed events",
+    "Existing shared-database cutover regression remains passing",
+    "All scratch databases cleaned up",
+    "Production pagination SQL: owner isolation, offsets and local IM type filters; owner/id uniqueness",
+    "Actual Rust SQLx directory and repository test: identity mapping, owner isolation, rename lookup, pagination by local IM type, profile writes, inbox pruning, ban/unban revocation, hard-delete tombstone and fail-closed directory outage"
+  ],
+  "static_checks": [
+    "Tree-sitter parsed 14 changed/new Rust files without syntax errors",
+    "config.example.toml parsed successfully",
+    "git diff --check passed",
+    "cargo check --lib --offline passed with Rust 1.100.1; SQLx macros checked against initialized HighGo privchat database"
+  ],
+  "not_executed": [
+    "Full OAuth-to-IM end-to-end login: OIDC application is not configured",
+    "Capacity/performance testing and full test suite",
+    "Full Windows test-target check has an existing Unix-only symlink test in file_service.rs; selected split integration tests compile and pass"
+  ],
+  "local_configuration": {
+    "DATABASE_URL_database": "privchat",
+    "CASDOOR_DATABASE_URL_database": "casdoor",
+    "credentials": "omitted",
+    "account_directory_enabled": true,
+    "organization": "organization_hn"
+  },
+  "formal_database_state": "Schemas initialized; see 2026-12-01-highgo-initialization.json. No users or organizations seeded.",
+  "casdoor_repository": "Read only; existing optional extension fields are ignored by split mode; deployment can use Casdoor's existing environment overrides for postgres",
+  "dependency_checkouts": {
+    "msgtrans": {
+      "path": "D:/project/python/msgtrans",
+      "commit": "2c3086dc3b12da75aa20f0fbec448620b9a126e9"
+    },
+    "privchat_protocol": {
+      "path": "D:/project/python/privchat-protocol",
+      "commit": "c5cbe557090deeb8b9f41d53ff0414ce949bb8ef"
+    }
+  },
+  "rust_tests": {
+    "command": "cargo test --test split_directory_config_test --test split_directory_db_test --offline -- --nocapture",
+    "passed": 2,
+    "failed": 0,
+    "skipped": 0,
+    "database_test_seconds": 25.41
+  },
+  "remaining_scratch_databases": 0,
+  "build_environment": {
+    "rust": "1.100.1 x86_64-pc-windows-gnu",
+    "flatc": "25.12.19",
+    "c_compiler": "w64devkit 1.23.0 / GCC 14.1.0",
+    "rustflags": "-C link-self-contained=yes",
+    "scope": "Portable tools in .artifacts; system PATH unchanged"
+  }
+}

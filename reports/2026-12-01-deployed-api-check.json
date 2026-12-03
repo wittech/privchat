@@ -1,0 +1,80 @@
+{
+  "host": "192.168.1.77",
+  "admin_port": 19090,
+  "checked_at": "2026-12-01T12:22:53.947Z",
+  "results": [
+    {
+      "path": "/api/service/system/ready",
+      "authenticated": false,
+      "status": 401,
+      "code": 10000,
+      "message": "Unauthorized: 缺少 X-Service-Key 请求头"
+    },
+    {
+      "path": "/api/service/system/health",
+      "authenticated": true,
+      "status": 200,
+      "code": 0,
+      "message": "OK",
+      "data": {
+        "status": "ok",
+        "version": "0.1.0",
+        "uptime_secs": 57,
+        "connections": 0
+      }
+    },
+    {
+      "path": "/api/service/system/ready",
+      "authenticated": true,
+      "status": 200,
+      "code": 0,
+      "message": "OK",
+      "data": {
+        "status": "ok",
+        "version": "0.1.0",
+        "uptime_secs": 57,
+        "connections": 0
+      }
+    },
+    {
+      "path": "/api/service/account-mode",
+      "authenticated": true,
+      "status": 200,
+      "code": 0,
+      "message": "OK",
+      "data": {
+        "mode": "PLATFORM"
+      }
+    },
+    {
+      "path": "/api/service/users?page=1&page_size=5",
+      "authenticated": true,
+      "status": 200,
+      "code": 0,
+      "message": "OK",
+      "total": 0,
+      "users": []
+    }
+  ],
+  "transport_checks": {
+    "tcp_9001": "TLS 1.3 handshake succeeded; diagnostic probe did not verify certificate trust",
+    "websocket_9080": "HTTP 101 upgrade succeeded",
+    "metrics_9083": "HTTP 200; Redis dependency gauge equals 1",
+    "quic_9001_udp": "not tested"
+  },
+  "host_port_9090": "openEuler Cockpit, not PrivChat; no service key sent to this port",
+  "identity_database_check": {
+    "casdoor": [
+      {
+        "owner": "built-in",
+        "total": 1
+      }
+    ],
+    "privchat_mapping_count": 0
+  },
+  "not_verified": [
+    "Successful token issuance for a business user: no business users currently exist",
+    "Client authentication and bidirectional messaging",
+    "QUIC handshake and trusted TLS certificate validation"
+  ]
+}

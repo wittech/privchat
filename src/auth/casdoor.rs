@@ -110,6 +110,7 @@ pub struct CasdoorAuth {
     table: String,
     pool: Arc<PgPool>,
     inflight: Arc<Semaphore>,
+    directory: Option<Arc<crate::repository::casdoor_directory::CasdoorDirectory>>,
 }
 
 impl CasdoorAuth {
@@ -140,11 +141,20 @@ impl CasdoorAuth {
             table,
             pool,
             inflight,
+            directory: None,
         })
+    }
+
+    pub fn with_directory(mut self,directory:Option<Arc<crate::repository::casdoor_directory::CasdoorDirectory>>) -> Self {
+        self.directory=directory;
+        self
     }
 
     /// The server pool resolves native user SQL to this physical Casdoor table.
     pub async fn check_directory(&self) -> Result<()> {
+        if let Some(directory)=&self.directory {
+            return directory.validate().await.map_err(|e|ServerError::Database(e.to_string()));
+        }
         crate::repository::UserRepository::validate_directory(
             self.pool.as_ref(),
             &self.config.user_table,
@@ -191,6 +201,14 @@ impl CasdoorAuth {
             return Err(ServerError::InvalidToken);
         }
         // Query the current authority, never trust status/name/userId from the JWT.
+        if let Some(directory)=&self.directory {
+            let user_id=directory.refresh_subject(&self.config.organization,&claims.sub).await
+                .map_err(|e|ServerError::Database(e.to_string()))?.ok_or(ServerError::InvalidToken)?;
+            if !directory.is_interactive(user_id).await.map_err(|e|ServerError::Database(e.to_string()))? {
+                return Err(ServerError::InvalidToken);
+            }
+            return Ok(user_id);
+        }
         let sql = format!(
             "SELECT user_id FROM {} WHERE owner=$1 AND id=$2
             AND NOT COALESCE(is_forbidden,false) AND NOT COALESCE(is_deleted,false)

@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-Hans.md)
 
-User identity is stored exclusively in the physical Casdoor `user` table. Complete the [Casdoor migration](docs/CASDOOR_INTEGRATION.md) before starting the server; local password registration and login are no longer provided.
+Casdoor owns account identity and credentials. PrivChat supports a separate Casdoor database using native `owner`/`id`, with numeric IM identities and a rebuildable profile projection in the business database. Complete the [Casdoor setup](docs/CASDOOR_INTEGRATION.md) before starting; local password registration and login are not provided.
 
 A high-performance, secure instant messaging server built with Rust.
 
@@ -439,51 +439,22 @@ See `scripts/README.md` and `scripts/test_admin_api.py`.
 
 ## 🐳 Docker
 
-### Dockerfile
+Use the checked-in [Dockerfile](Dockerfile) and [compose.yaml](compose.yaml).
+The build context is the parent of the adjacent `privchat`, `msgtrans`, and `privchat-protocol` directories.
+SQLx uses committed `.sqlx/` metadata: image builds need no database connection or credentials.
 
-```dockerfile
-FROM rust:1.90 as builder
-WORKDIR /app
-COPY . .
-RUN cargo build --release
+From `privchat`, prepare `.env`, a complete `config.toml`, and persistent gateway certificates in `certs/`, then run:
 
-FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y ca-certificates
-COPY --from=builder /app/target/release/privchat /usr/local/bin/
-COPY config.example.toml /etc/privchat/config.toml
-EXPOSE 9001 9080 9083
-CMD ["privchat", "--config-file", "/etc/privchat/config.toml"]
+```sh
+docker compose build privchat
+# Explicit schema upgrade; not part of image construction:
+docker compose run --rm migrate
+docker compose up -d privchat
+docker compose logs -f privchat
 ```
 
-### Docker Compose
-
-```yaml
-version: '3.8'
-services:
-  privchat:
-    build: .
-    ports:
-      - "9001:9001"   # TCP/QUIC Gateway
-      - "9080:9080"   # WebSocket Gateway
-      - "9083:9083"   # HTTP file service (upload/download + Admin API)
-    environment:
-      - DATABASE_URL=postgresql://user:pass@postgres/privchat
-      - REDIS_URL=redis://redis:6379
-      - PRIVCHAT_JWT_SECRET=${PRIVCHAT_JWT_SECRET}
-    depends_on:
-      - postgres
-      - redis
-
-  postgres:
-    image: postgres:17
-    environment:
-      - POSTGRES_DB=privchat
-      - POSTGRES_USER=user
-      - POSTGRES_PASSWORD=pass
-
-  redis:
-    image: redis:7-alpine
-```
+The stack uses external HighGo/PostgreSQL and Redis services, with separate business and Casdoor database URLs.
+See [deployment instructions](docs/DOCKER_DEPLOYMENT.md) for first-time split-schema initialization, container paths, certificates, and SQLx cache maintenance.
 
 ## 📈 Performance
 

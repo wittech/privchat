@@ -1,0 +1,51 @@
+{
+  "user_id": 100000000,
+  "checks": [
+    {
+      "check": "Refresh yields a valid access token",
+      "passed": true
+    },
+    {
+      "check": "Wrong-device refresh is rejected",
+      "passed": true
+    },
+    {
+      "check": "Revoked refresh token cannot refresh",
+      "passed": true
+    },
+    {
+      "check": "Device revocation invalidates old access token",
+      "passed": true
+    },
+    {
+      "check": "Dedicated suspend endpoint",
+      "passed": false,
+      "http": 500,
+      "message": "Database error: 更新用户状态失败: Forbidden: Manage account credentials, contact details and status in Casdoor; use update_profile for nickname/avatar"
+    },
+    {
+      "check": "Casdoor-backed ban invalidates access",
+      "passed": true
+    },
+    {
+      "check": "Banned user cannot receive a new token",
+      "passed": true
+    },
+    {
+      "check": "Test account restored to active",
+      "passed": true
+    },
+    {
+      "check": "Unban does not revive old sessions",
+      "passed": true
+    },
+    {
+      "check": "Active user can receive a fresh session",
+      "passed": true
+    },
+    {
+      "check": "All verification device sessions revoked at completion",
+      "passed": true
+    }
+  ]
+}

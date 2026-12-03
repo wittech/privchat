@@ -25,6 +25,7 @@ use std::sync::Arc;
 pub struct UserRepository {
     pool: Arc<PgPool>,
     external_identity: bool,
+    directory: Option<Arc<super::casdoor_directory::CasdoorDirectory>>,
 }
 pub struct RelatedUserSyncEntry {
     pub user: User,
@@ -161,6 +162,7 @@ impl UserRepository {
         Self {
             pool,
             external_identity: false,
+            directory: None,
         }
     }
     pub fn with_external_identity(mut self, external: bool) -> Self {
@@ -170,11 +172,23 @@ impl UserRepository {
     pub fn uses_external_identity(&self) -> bool {
         self.external_identity
     }
+    pub fn directory(&self) -> Option<&Arc<super::casdoor_directory::CasdoorDirectory>> {
+        self.directory.as_ref()
+    }
+    pub fn with_directory(mut self,directory:Option<Arc<super::casdoor_directory::CasdoorDirectory>>) -> Self {
+        self.directory=directory;
+        self
+    }
     async fn find_unique(
         &self,
         predicate: &str,
         value: &str,
     ) -> Result<Option<User>, DatabaseError> {
+        if let Some(directory)=&self.directory {
+            let ids=directory.matching_user_ids(&predicate.replace("$1","$2"),value,2).await?;
+            if ids.len()>1 {return Err(DatabaseError::DuplicateEntry("Ambiguous Casdoor identity; use user_id".into()));}
+            return Ok(self.projected_users(&ids).await?.into_iter().next());
+        }
         let sql = format!(r#"SELECT {COLUMNS} FROM "user" WHERE {predicate} LIMIT 2"#);
         let rows = sqlx::query_as::<_, CasdoorUserRow>(&sql)
             .bind(value)
@@ -189,6 +203,7 @@ impl UserRepository {
         rows.into_iter().next().map(User::try_from).transpose()
     }
     pub async fn find_by_id(&self, user_id: u64) -> Result<Option<User>, DatabaseError> {
+        if let Some(directory)=&self.directory {directory.refresh_user(user_id).await?;}
         sqlx::query_as::<_, CasdoorUserRow>(&format!(
             r#"SELECT {COLUMNS} FROM "user" WHERE user_id=$1"#
         ))
@@ -198,6 +213,12 @@ impl UserRepository {
         .map_err(db_error)?
         .map(User::try_from)
         .transpose()
+    }
+    async fn projected_users(&self,ids:&[u64]) -> Result<Vec<User>,DatabaseError> {
+        let ids:Vec<i64>=ids.iter().map(|id|*id as i64).collect();
+        let rows=sqlx::query_as::<_,CasdoorUserRow>(&format!(r#"SELECT {COLUMNS} FROM "user" WHERE user_id=ANY($1) ORDER BY array_position($1::bigint[],user_id)"#))
+            .bind(ids).fetch_all(self.pool.as_ref()).await.map_err(db_error)?;
+        rows.into_iter().map(User::try_from).collect()
     }
     pub async fn find_by_username(&self, name: &str) -> Result<Option<User>, DatabaseError> {
         self.find_unique("lower(name)=lower($1)", name).await
@@ -213,6 +234,7 @@ impl UserRepository {
         &self,
         user_ids: &[u64],
     ) -> Result<Vec<GroupMemberUserProjection>, DatabaseError> {
+        if let Some(directory)=&self.directory {directory.refresh_users(user_ids).await?;}
         let ids: Vec<i64> = user_ids.iter().map(|i| *i as i64).collect();
         sqlx::query_as(r#"SELECT user_id,name,display_name,avatar,user_type FROM "user" WHERE user_id=ANY($1)"#)
             .bind(ids).fetch_all(self.pool.as_ref()).await.map_err(db_error)
@@ -243,6 +265,9 @@ impl UserRepository {
         self.insert(user, true).await
     }
     pub async fn update(&self, user: &User) -> Result<User, DatabaseError> {
+        if self.directory.is_some() {
+            return Err(DatabaseError::Forbidden("Manage account credentials, contact details and status in Casdoor; use update_profile for nickname/avatar".into()));
+        }
         let row = sqlx::query_as::<_, CasdoorUserRow>(&format!(
             r#"UPDATE "user" SET
             phone=$2,email=$3,display_name=$4,avatar=$5,user_type=$6,is_forbidden=$7,is_deleted=$8,
@@ -275,6 +300,10 @@ impl UserRepository {
         display_name: Option<&str>,
         avatar: Option<&str>,
     ) -> Result<User, DatabaseError> {
+        if let Some(directory)=&self.directory {
+            directory.update_profile(user_id,display_name,avatar).await?;
+            return self.find_by_id(user_id).await?.ok_or_else(||DatabaseError::NotFound("Casdoor user not found".into()));
+        }
         let row = sqlx::query_as::<_, CasdoorUserRow>(&format!(
             r#"UPDATE "user" SET
             display_name=CASE WHEN $2 THEN NULLIF($3,'') ELSE display_name END,
@@ -298,6 +327,7 @@ impl UserRepository {
         user_id: u64,
         _timestamp: u64,
     ) -> Result<(), DatabaseError> {
+        if self.directory.is_some() {return Ok(());} // Casdoor owns sign-in bookkeeping.
         let now = Utc::now().to_rfc3339();
         let result = sqlx::query(
             r#"UPDATE "user" SET last_signin_time=$2,updated_time=$2 WHERE user_id=$1"#,
@@ -318,6 +348,7 @@ impl UserRepository {
         since: u64,
         limit: u32,
     ) -> Result<Vec<RelatedUserSyncEntry>, DatabaseError> {
+        if let Some(directory)=&self.directory {directory.refresh_users(user_ids).await?;}
         let ids: Vec<i64> = user_ids.iter().map(|i| *i as i64).collect();
         let rows = sqlx::query_as::<_, CasdoorUserRow>(&format!(
             r#"SELECT {COLUMNS} FROM "user"
@@ -345,6 +376,10 @@ impl UserRepository {
         page_size: u32,
         user_type: Option<i16>,
     ) -> Result<(Vec<User>, u32), DatabaseError> {
+        if let Some(directory)=&self.directory {
+            let (ids,total)=directory.page(page,page_size,user_type).await?;
+            return Ok((self.projected_users(&ids).await?,total));
+        }
         let size = page_size.clamp(1, 200);
         let offset = u64::from(page.saturating_sub(1)) * u64::from(size);
         let rows=sqlx::query_as::<_,CasdoorUserRow>(&format!(r#"SELECT {COLUMNS} FROM "user"
@@ -366,6 +401,7 @@ impl UserRepository {
         ))
     }
     pub async fn find_all(&self) -> Result<Vec<User>, DatabaseError> {
+        if let Some(directory)=&self.directory {return self.projected_users(&directory.all_user_ids().await?).await;}
         let rows = sqlx::query_as::<_, CasdoorUserRow>(&format!(
             r#"SELECT {COLUMNS} FROM "user" ORDER BY user_id"#
         ))
@@ -375,6 +411,10 @@ impl UserRepository {
         rows.into_iter().map(User::try_from).collect()
     }
     pub async fn search(&self, query: &str) -> Result<Vec<User>, DatabaseError> {
+        if let Some(directory)=&self.directory {
+            let ids=directory.matching_user_ids("NOT COALESCE(is_forbidden,false) AND NOT COALESCE(is_deleted,false) AND (name ILIKE $2 OR display_name ILIKE $2 OR email ILIKE $2 OR phone ILIKE $2)",&format!("%{query}%"),50).await?;
+            return self.projected_users(&ids).await;
+        }
         let rows = sqlx::query_as::<_, CasdoorUserRow>(&format!(
             r#"SELECT {COLUMNS} FROM "user" WHERE
             NOT COALESCE(is_forbidden,false) AND NOT COALESCE(is_deleted,false)
@@ -388,6 +428,7 @@ impl UserRepository {
         rows.into_iter().map(User::try_from).collect()
     }
     pub async fn count(&self) -> Result<usize, DatabaseError> {
+        if let Some(directory)=&self.directory {return directory.count().await;}
         let n: i64 = sqlx::query_scalar(r#"SELECT count(*) FROM "user""#)
             .fetch_one(self.pool.as_ref())
             .await
@@ -395,6 +436,7 @@ impl UserRepository {
         Ok(n as usize)
     }
     pub async fn exists(&self, user_id: u64) -> Result<bool, DatabaseError> {
+        if let Some(directory)=&self.directory {directory.refresh_user(user_id).await?;}
         sqlx::query_scalar(r#"SELECT EXISTS(SELECT 1 FROM "user" WHERE user_id=$1)"#)
             .bind(user_id as i64)
             .fetch_one(self.pool.as_ref())
@@ -402,6 +444,9 @@ impl UserRepository {
             .map_err(db_error)
     }
     pub async fn delete(&self, user_id: u64) -> Result<(), DatabaseError> {
+        if let Some(directory)=&self.directory {
+            return directory.update_admin_fields(user_id,None,None,None,None,Some(3)).await;
+        }
         sqlx::query(r#"UPDATE "user" SET is_deleted=true,updated_time=$2 WHERE user_id=$1"#)
             .bind(user_id as i64)
             .bind(Utc::now().to_rfc3339())

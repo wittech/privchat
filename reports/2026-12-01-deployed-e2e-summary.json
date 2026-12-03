@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-01",
+  "server": "192.168.1.77",
+  "account": {
+    "im_user_id": 100000000,
+    "name": "privchat_test_20261201",
+    "owner": "organization_hn",
+    "casdoor_id": "43b5f849-e78e-4ecb-86c7-49dcc5de450c",
+    "group_id": 1,
+    "is_admin": false
+  },
+  "passed": [
+    "Casdoor password login",
+    "owner + id maps to stable numeric IM user_id",
+    "service token issue/introspection",
+    "WebSocket and TLS/TCP bidirectional message delivery and acknowledgements",
+    "authenticated history with exact message IDs",
+    "refresh and wrong-device rejection",
+    "refresh revocation and device revocation",
+    "Casdoor-backed status update rejects banned users",
+    "unban does not revive old tokens"
+  ],
+  "local_fix": {
+    "issue": "Dedicated suspend and unsuspend used forbidden whole-user updates with external directory",
+    "deployed": false,
+    "file": "src/service/admin_service.rs",
+    "regression": "split_directory_db_test: 1 passed on HighGo scratch databases"
+  },
+  "outstanding": [
+    "QUIC timeout: UDP mapping confirmed, firewall disabled, no displayed server packets during marked UDP/QUIC probes; investigate client egress and intervening network",
+    "Rebuild and deploy dedicated suspend/unsuspend fix, then retest endpoints"
+  ],
+  "scope": "PLATFORM authentication mode; OIDC flow not tested. TLS uses a TOFU SPKI pin, not independent CA validation.",
+  "test_sessions_revoked": true,
+  "quic_diagnostic": {
+    "client_address": "192.168.0.12",
+    "gateway": "192.168.0.1",
+    "server": "192.168.1.77",
+    "docker_udp_publish": "0.0.0.0:9001",
+    "host_firewall": "disabled per operator",
+    "marked_udp_probes_sent": 3,
+    "server_capture": "operator reported no displayed packets during marked UDP and QUIC probes",
+    "conclusion": "UDP path unresolved; exact blocking point unconfirmed"
+  }
+}

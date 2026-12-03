@@ -6,6 +6,36 @@ use crate::infra::{CacheManager, ConnectionManager, SessionManager};
 use sqlx::{postgres::PgListener, PgPool};
 use std::{sync::Arc, time::Duration};
 
+/// Durable cross-database outbox worker. The local LISTEN worker remains
+/// responsible for cache eviction and closing connections on every IM node.
+pub fn start_remote(
+    directory: Arc<crate::repository::casdoor_directory::CasdoorDirectory>,
+    sessions: Arc<SessionManager>,
+) {
+    tokio::spawn(async move {
+        let mut unavailable=false;
+        loop {
+            match tokio::time::timeout(Duration::from_secs(30),directory.drain_once()).await {
+                Ok(Ok(count)) => {
+                    if count>0 {continue;} // Catch up before allowing sessions again.
+                    if unavailable {
+                        sessions.clear_all_sessions().await;
+                        sessions.set_external_directory_available(true);
+                        unavailable=false;
+                    }
+                }
+                _ => {
+                    sessions.set_external_directory_available(false);
+                    sessions.clear_all_sessions().await;
+                    if !unavailable {tracing::warn!("Casdoor outbox unavailable; IM sessions require reconnect");}
+                    unavailable=true;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    });
+}
+
 pub async fn start(
     pool: &PgPool,
     cache: Arc<CacheManager>,

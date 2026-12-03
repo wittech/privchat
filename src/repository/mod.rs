@@ -103,6 +103,7 @@ pub mod presence_repository;
 pub mod refresh_token_repository; // v1.3 unified refresh token store
 pub mod user_device_repo; // ✨ 新增：用户设备 Repository
 pub mod user_repo;
+pub mod casdoor_directory;
 
 // 重新导出 PostgreSQL Repository 实现
 pub use approval_repo::ApprovalRepository;

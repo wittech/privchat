@@ -32,12 +32,26 @@ use uuid::Uuid;
 /// 设备管理服务（数据库版本）
 pub struct DeviceManagerDb {
     db_pool: Arc<PgPool>,
+    directory: Option<Arc<crate::repository::casdoor_directory::CasdoorDirectory>>,
 }
 
 impl DeviceManagerDb {
     /// 创建新的设备管理器
     pub fn new(db_pool: Arc<PgPool>) -> Self {
-        Self { db_pool }
+        Self { db_pool, directory:None }
+    }
+
+    pub fn with_directory(mut self,directory:Option<Arc<crate::repository::casdoor_directory::CasdoorDirectory>>) -> Self {
+        self.directory=directory;
+        self
+    }
+
+    pub async fn ensure_directory_user_active(&self,user_id:u64) -> Result<bool> {
+        if let Some(directory)=&self.directory {
+            return directory.is_active(user_id).await.map_err(|e|ServerError::ServiceUnavailable(e.to_string()));
+        }
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM \"user\" WHERE user_id=$1 AND NOT COALESCE(is_forbidden,false) AND NOT COALESCE(is_deleted,false))")
+            .bind(user_id as i64).fetch_one(self.db_pool.as_ref()).await.map_err(|e|ServerError::Database(e.to_string()))
     }
 
     /// 获取数据库连接池（用于管理 API）
@@ -62,6 +76,9 @@ impl DeviceManagerDb {
         token_session_version: i64,
     ) -> Result<SessionVerifyResult> {
         let device_uuid = parse_device_id(device_id)?;
+        if !self.ensure_directory_user_active(user_id).await? {
+            return Ok(SessionVerifyResult::SessionInactive {state:SessionState::Revoked,message:"Account is forbidden or deleted".into()});
+        }
 
         // 查询设备状态和版本
         let device = sqlx::query_as::<_, (i64, i16, bool)>(

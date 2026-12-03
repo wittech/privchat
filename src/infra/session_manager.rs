@@ -52,6 +52,7 @@ pub struct SessionManager {
     /// 会话映射：session_id -> SessionInfo
     sessions: Arc<DashMap<SessionId, SessionInfo>>,
     directory_available: Arc<AtomicBool>,
+    external_directory_available: Arc<AtomicBool>,
     /// 会话超时时间
     session_timeout: Duration,
 }
@@ -65,6 +66,7 @@ impl SessionManager {
         Self {
             sessions: Arc::new(DashMap::new()),
             directory_available: Arc::new(AtomicBool::new(true)),
+            external_directory_available: Arc::new(AtomicBool::new(true)),
             session_timeout: Duration::hours(session_timeout_hours),
         }
     }
@@ -130,7 +132,7 @@ impl SessionManager {
 
     /// 检查会话是否已 READY
     pub async fn is_ready_for_push(&self, session_id: &SessionId) -> bool {
-        if !self.directory_available.load(Ordering::Acquire) {
+        if !self.directory_available.load(Ordering::Acquire) || !self.external_directory_available.load(Ordering::Acquire) {
             return false;
         }
         self.sessions
@@ -147,7 +149,7 @@ impl SessionManager {
     /// - Some(user_id) - 会话已认证
     /// - None - 会话未认证或不存在
     pub async fn get_user_id(&self, session_id: &SessionId) -> Option<String> {
-        if !self.directory_available.load(Ordering::Acquire) {
+        if !self.directory_available.load(Ordering::Acquire) || !self.external_directory_available.load(Ordering::Acquire) {
             return None;
         }
         self.sessions
@@ -158,7 +160,7 @@ impl SessionManager {
 
     /// 获取完整会话信息
     pub async fn get_session_info(&self, session_id: &SessionId) -> Option<SessionInfo> {
-        if !self.directory_available.load(Ordering::Acquire) {
+        if !self.directory_available.load(Ordering::Acquire) || !self.external_directory_available.load(Ordering::Acquire) {
             return None;
         }
         self.sessions
@@ -246,6 +248,10 @@ impl SessionManager {
         self.directory_available.store(available, Ordering::Release);
     }
 
+    pub fn set_external_directory_available(&self, available: bool) {
+        self.external_directory_available.store(available, Ordering::Release);
+    }
+
     pub async fn session_count(&self) -> usize {
         self.sessions.len()
     }
@@ -264,6 +270,19 @@ impl SessionManager {
 mod tests {
     use super::*;
     use crate::auth::UnifiedTokenClaims;
+
+    #[tokio::test]
+    async fn local_listener_recovery_cannot_override_remote_directory_failure() {
+        let manager=SessionManager::new(24);
+        let id=SessionId::new(97);
+        manager.bind_session(id.clone(),"1001".into(),"device".into(),create_test_claims(1001,"device")).await;
+        manager.set_external_directory_available(false);
+        manager.set_directory_available(false);
+        manager.set_directory_available(true);
+        assert!(manager.get_user_id(&id).await.is_none());
+        assert!(manager.get_session_info(&id).await.is_none());
+        assert!(!manager.is_ready_for_push(&id).await);
+    }
 
     #[tokio::test]
     async fn expired_tokens_cannot_keep_a_session_authorized_or_ready() {

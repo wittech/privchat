@@ -1,0 +1,39 @@
+{
+  "date": "2026-12-01",
+  "timezone": "Asia/Shanghai",
+  "result": "SQL compatibility checks passed; application-driver and end-to-end verification pending",
+  "connection_source": ".env DATABASE_URL (credentials omitted)",
+  "configured_database": {"name": "casdoor", "connection_result": "3D000: database does not exist"},
+  "maintenance_database": "highgo",
+  "postgres_maintenance_database_exists": false,
+  "server_version": "14.23",
+  "server_version_string": "PostgreSQL 14.23 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 10.4.0, 64-bit",
+  "highgo_extensions_observed": ["hg_antitamper", "hg_integrity_check", "hg_misc", "hg_rolstatus", "hg_sysmac"],
+  "verification_driver": "node-postgres",
+  "passed": [
+    "PostgreSQL protocol authentication using supplied credentials against highgo",
+    "Existing scripts/test_casdoor_cutover.mjs: fixture-based native Casdoor cutover regression",
+    "Existing scripts/test_casdoor_cutover.mjs: all migrations 001 through 006 and full cutover regression",
+    "22 original user foreign keys redirected, numeric identities and sequence high-water preserved",
+    "Native profile fields, JSONB privacy, UUID defaults, indexes and immutable numeric identity",
+    "Device and refresh-token revocation on user ban, no old-session resurrection on unban",
+    "Transactional LISTEN/NOTIFY across independent connections; rollback emits no notification",
+    "Parameterized bigint precision and JSONB containment",
+    "FOR UPDATE contention, SQLSTATE 55P03 lock timeout, lock release after rollback",
+    "All temporary test databases removed; scratch-database inventory empty"
+  ],
+  "test_harness_correction": "The supplemental locking probe initially created its table in the same implicit transaction as BEGIN, so the other connection could not see it. Setup was committed separately and the probe passed on rerun. No product SQL fix was needed.",
+  "limitations": [
+    "No Rust cargo or Go executable was available in the current command environment; SQLx and XORM runtime tests were not executed",
+    "Casdoor user tables in cutover tests are fixtures, not a full XORM-generated Casdoor schema",
+    "Actual Casdoor OAuth login, token exchange and IM connections were not exercised",
+    "No business database was created or migrated and no production application configuration was changed",
+    "Existing Rust ScratchDatabase helper assumes an administrative database named postgres, absent on this instance"
+  ],
+  "next_steps": [
+    "Provision the intended casdoor database before using the unchanged DATABASE_URL",
+    "Configure Casdoor PostgreSQL driver and PrivChat to use that same database and physical user table",
+    "Run full Casdoor schema initialization and PrivChat cutover in an agreed deployment environment",
+    "Verify with actual SQLx/XORM drivers and complete OAuth-to-IM end-to-end tests"
+  ]
+}

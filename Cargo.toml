@@ -23,6 +23,10 @@ path = "examples/qr_login_smoke.rs"
 name = "media_ref_prod_sweep"
 path = "examples/media_ref_prod_sweep.rs"
 
+[[example]]
+name = "deployed_identity_smoke"
+path = "examples/deployed_identity_smoke.rs"
+
 [dependencies]
 # generate-config 要产出可直接启动的最小环境，需真实签发自签证书
 rcgen = "0.14"

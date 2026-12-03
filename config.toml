@@ -17,12 +17,17 @@ connection_timeout = 300
 heartbeat_interval = 60
 handler_max_inflight = 2000
 
-# 账号体系归属。BUILTIN = server 内置注册/登录/refresh；
+# 账号体系归属。PLATFORM = 应用后端认证；本地密码认证已移除。
 # PLATFORM = 账号托管于 privchat platform（如 privchat-application），
 # server 端用户面 RPC（account/auth/login | account/user/register | account/auth/refresh）一律 forbidden。
 # 也可通过 env 覆盖：PRIVCHAT_ACCOUNT_MODE=BUILTIN | PLATFORM
 [account]
-mode = "BUILTIN"
+mode = "PLATFORM"
+user_table = "public.user"
+
+[account.directory]
+database_url_env = "CASDOOR_DATABASE_URL"
+organization = "organization_hn"
 
 # 网关级 TLS 身份：QUIC 与 TLS/TCP 共用同一套长期密钥和同一组 SPKI pins
 # （GATEWAY_TRANSPORT_SPEC §1.1）。放网关级而非 listener 级，是为了从结构上杜绝

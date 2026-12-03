@@ -1,0 +1,28 @@
+{
+  "date": "2026-12-01",
+  "timezone": "Asia/Shanghai",
+  "root_cause": "SQLx query macros required a live migrated database during cargo build; Dockerfile did not run migrations",
+  "changes": [
+    "SQLX_OFFLINE=true in the builder and 39 query metadata files",
+    "Cargo.lock included and cargo build --locked",
+    "Dockerfile-specific parent-context allowlist excludes credentials, local config and artifacts",
+    "Pinned flatc source compiled inside Linux builder; SDK fetched by Cargo",
+    "Compose separates ordinary server startup from explicit migrate service"
+  ],
+  "passed": [
+    "Generated SQLx metadata against initialized HighGo business schema",
+    "Forced source recompilation: cargo check --locked --offline --bin privchat with SQLX_OFFLINE=true and DATABASE_URL pointing to unavailable 127.0.0.1:1",
+    "Compose YAML parsed and migration command/profile checked",
+    "All 39 SQLx metadata filenames match SHA-256 of their query text",
+    "git diff --check"
+  ],
+  "not_executed": [
+    "Actual Linux image build and container startup: Docker unavailable on this machine"
+  ],
+  "runtime_preparation": [
+    "certs/ directory does not exist; provide persistent gateway certificate and key before startup",
+    "Ensure database and Redis addresses are reachable from containers",
+    "Use container-readable storage/key paths and externally reachable file-service URLs"
+  ],
+  "database_mutation_during_this_change": false
+}

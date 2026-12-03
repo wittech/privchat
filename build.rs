@@ -45,7 +45,7 @@ fn main() {
         for entry in &files {
             let file_name = entry.file_name().to_string_lossy().to_string();
             let name = file_name.trim_end_matches(".sql");
-            let path = entry.path().display().to_string();
+            let path = entry.path().display().to_string().replace('\\', "/");
             entries.push(format!(
                 "    (\"{name}\", include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/{path}\")))",
             ));

@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-Hans.md)
 
-用户资料唯一存储在 Casdoor 的物理 `user` 表中，不保留旧用户表或兼容视图。启动前请完成 [Casdoor 接入与迁移](docs/CASDOOR_INTEGRATION.md)；本地密码注册和登录已移除。
+Casdoor 管理身份和凭证。支持 Casdoor 独立数据库，通过原生 `owner`/`id` 关联业务库中的数字 IM 身份；业务库保留可重建的资料投影。启动前请完成 [Casdoor 接入与迁移](docs/CASDOOR_INTEGRATION.md)；本地密码注册和登录已移除。
 
 基于 Rust 构建的高性能、安全的即时通讯服务器
 
@@ -522,52 +522,21 @@ PRIVCHAT_LOG_FORMAT=json
 
 ## 🐳 Docker 部署
 
-### Dockerfile
+使用仓库中的 [Dockerfile](Dockerfile) 和 [compose.yaml](compose.yaml)，构建上下文是三个相邻项目的父目录。
+镜像构建通过已提交的 `.sqlx/` 离线检查 SQL，不连接数据库；迁移在部署时显式执行。
 
-```dockerfile
-FROM rust:1.90 as builder
-WORKDIR /app
-COPY . .
-RUN cargo build --release
+在 `privchat` 目录准备好 `.env`、完整的 `config.toml` 和 `certs/` 后：
 
-FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y ca-certificates
-COPY --from=builder /app/target/release/privchat /usr/local/bin/
-COPY config.example.toml /etc/privchat/config.toml
-EXPOSE 9001 9080 9083
-CMD ["privchat", "--config-file", "/etc/privchat/config.toml"]
+```sh
+docker compose build privchat
+# 已初始化的数据库不用重新建表；升级时可单独运行：
+docker compose run --rm migrate
+docker compose up -d privchat
+docker compose logs -f privchat
 ```
 
-### Docker Compose
-
-```yaml
-version: '3.8'
-services:
-  privchat:
-    build: .
-    ports:
-      - "9001:9001"  # TCP/QUIC Gateway
-      - "9080:9080"  # WebSocket Gateway
-      - "9083:9083"  # HTTP 文件服务（上传/下载/Admin API）
-    environment:
-      # 敏感信息通过环境变量提供
-      - DATABASE_URL=postgresql://user:pass@postgres/privchat
-      - REDIS_URL=redis://redis:6379
-      - PRIVCHAT_JWT_SECRET=${PRIVCHAT_JWT_SECRET}  # 从宿主机环境变量读取
-    depends_on:
-      - postgres
-      - redis
-    
-  postgres:
-    image: postgres:17
-    environment:
-      - POSTGRES_DB=privchat
-      - POSTGRES_USER=user
-      - POSTGRES_PASSWORD=pass
-    
-  redis:
-    image: redis:7-alpine
-```
+Compose 使用外部翰高和 Redis，业务库与 Casdoor 库分别配置连接。
+首次拆库初始化、证书权限、容器地址和离线缓存维护见 [Docker 部署文档](docs/DOCKER_DEPLOYMENT.md)。
 
 ## 📈 性能调优
 

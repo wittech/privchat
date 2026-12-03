@@ -1,0 +1,16 @@
+{
+  "bidirectional_delivery": true,
+  "certificate_trust": "TOFU pin; not independently verified",
+  "group_id": 1,
+  "history": true,
+  "message_ids": [
+    650690414860558336,
+    650690415267405824
+  ],
+  "quic_error": "Operation 'QUIC connect' timeout after 10s",
+  "transports_passed": [
+    "websocket",
+    "tls_tcp"
+  ],
+  "user_id": 100000000
+}

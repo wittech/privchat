@@ -1,4 +1,101 @@
-# Casdoor user 完全取代旧用户表
+# Casdoor 身份接入与数据库拆分
+
+## 独立数据库模式
+
+设置 `[account.directory]` 后，PrivChat 使用两个独立连接池：
+
+- `DATABASE_URL` → `privchat`：聊天业务、设备、IM 令牌、数字身份和 IM 元数据。
+- `CASDOOR_DATABASE_URL` → `casdoor`：Casdoor 原生用户资料、账号状态和凭证。
+
+Casdoor 身份使用 `(owner, id)`，其中 `id` 是原生字符串字段；**不要求、不新增 Casdoor
+用户表的 `user_id`、`user_type`、`privacy_settings`、`sync_version`、`business_system_id` 或 `qr_key`**。
+现有本地 Casdoor 源码曾加入的扩展字段即使存在也不会被此模式读取或写入，不需要改 Casdoor Go 代码。
+
+PrivChat 中的 `public."user"` 是本地 IM 身份表及资料投影，不是 Casdoor 的账号表：
+`user_id` 是数字聊天 ID，`owner/id` 是稳定映射，隐私、二维码、类型和同步版本归 IM 所有。
+其余姓名、头像、联系方式、状态等字段是可重建投影，不存储密码或密码摘要。
+22 个业务外键只引用本地表，消息/群组/会话列表的 JOIN 不跨库。
+
+用户仓库的查询从 Casdoor 刷新相关资料，再组合本地 IM 字段；昵称/头像及管理接口的资料、
+状态变更写入 Casdoor，禁止通过旧全对象 `update` 回放过时的封禁状态。账号创建和改名仍由 Casdoor 完成。
+业务列表显示投影，由下面的持久事件刷新，存在同步延迟；并非每条消息都访问 Casdoor。
+管理端分页、搜索和计数直接在 Casdoor 组织范围内查询，分页只刷新当前页的本地资料投影。IM 用户类型仍由业务库管理，未映射的 Casdoor 账号默认为普通用户。显式全目录查询采用每批 200 条的游标遍历。
+
+### 新建空库的配置与初始化
+
+```dotenv
+DATABASE_URL=postgres://<user>:<password>@<host>:<port>/privchat
+CASDOOR_DATABASE_URL=postgres://<user>:<password>@<host>:<port>/casdoor
+```
+
+```toml
+[account]
+mode = "PLATFORM" # 要由 IM 校验 Casdoor access token 时改为 OIDC，并填写 account.oidc
+user_table = "public.user" # 远端 Casdoor 库中的表
+
+[account.directory]
+database_url_env = "CASDOOR_DATABASE_URL"
+organization = "你的 Casdoor organization" # 原生 user.owner；必须与 OIDC organization 一致
+```
+
+1. 将 Casdoor 自身的 `driverName` 配置为 `postgres`，连接 `casdoor` 库，并通过 Casdoor
+   初始化完整的原生用户表。不要把测试用的精简 user 表作为生产初始化脚本。
+   本地 Casdoor 支持环境变量 `driverName=postgres`、`dataSourceName=<Casdoor PostgreSQL URL>`、
+   `dbName=casdoor` 覆盖 app.conf，因此不必把连接密码写进该仓库。
+   这台翰高实例没有 `postgres` 维护库，且目标库已手动创建，启动 Casdoor 时使用默认的
+   `-createDatabase=false`，避免其旧建库逻辑尝试连接 `postgres`。
+2. 对 `privchat` 库运行重建后的 `privchat migrate`，安装 `001`～`007`。然后显式执行：
+
+   ```sql
+   CALL public.privchat_enable_split_directory();
+   ```
+
+   此过程只支持旧 `privchat_users` 为空且尚无本地 `user` 的新库；有历史用户或已合表的库会拒绝，
+   必须另行审核迁移映射，不能用此过程重编号现有身份。`006` 的旧合表过程不再需要调用。
+3. 在 `casdoor` 库执行 `integrations/casdoor/001_directory_outbox.sql`，然后：
+
+   ```sql
+   CALL privchat_integration.install_directory('public."user"'::regclass);
+   ```
+
+   此步骤在独立 schema 安装事件表和原生 user 表变更触发器，并给现有用户建立初始事件。
+   同时为非空的 `(owner,id)` 安装唯一索引；已有重复身份会使安装失败，不会自动合并用户。
+   运行账号需要原生用户资料的 SELECT/必要 UPDATE，以及事件表 SELECT/DELETE；不需要读取密码列。
+   Casdoor 写入账号需要事件表 INSERT 及 integration schema 的 USAGE。
+4. 系统号/Bot/助手必须预先按真实 Casdoor `owner/id` 绑定 IM 数字身份及 `user_type`；
+   开启系统消息时系统号保留 `user_id=1`。不要按邮箱或姓名自动合并已有身份。
+   空库可在第一次启动同步前显式插入本地映射，例如（替换为真实 Casdoor 身份）：
+
+   ```sql
+   INSERT INTO public."user"(user_id,owner,id,name,user_type)
+   VALUES(1,'your-org','actual-casdoor-system-id','system',1);
+   ```
+
+5. 启动 PrivChat；启动校验两库结构及捕获触发器，并重放积压事件。启用 OIDC 时还需证书、
+   应用配置和 service key，换票接口仍为 `/api/service/auth/oidc/exchange`。
+
+### 跨库状态同步
+
+Casdoor 用户表事务内写 `privchat_integration.directory_events`，仅保存身份和是否撤销会话的标记，
+不复制密码。PrivChat 每秒取最多 100 个事件，先在业务库原子提交投影、撤销和幂等 inbox，
+再确认远端事件。中断后重放不会重复执行同一事件；不使用可能漏掉晚提交事务的序列高水位。
+封禁后立即解禁也会保留撤销事件，旧设备和 refresh token 不复活；硬删除保留本地身份墓碑。
+
+业务库原有 LISTEN/NOTIFY 通知所有 IM 节点清缓存和关闭会话。外部同步失败/30 秒超时后清理会话并
+拒绝会话授权，恢复并清空积压后要求重新认证。外部同步状态与本地监听状态分别控制，不能互相覆盖。
+跨库状态同步不是分布式事务，存在轮询、处理和网络超时延迟；授权时还会读取远端当前用户状态。
+当前事件安装对应一个 PrivChat 业务库，可部署多个 IM 节点；多个独立业务库需要各自的消费队列。
+业务库 `privchat_directory_inbox` 在跨库提交期间保留幂等记录；远端事件删除成功提交后，自动清理本批记录。清理失败只记录警告，残留记录可后续维护；不可在远端事件仍可能重放时清除。
+
+### 验证
+
+`scripts/test_split_directory.mjs` 在指定维护库的实例上创建两个一次性数据库，验证独立原生表、
+身份映射、22 个外键、资料更新、隐私保留、封禁/解禁、密码变更、事件重放和硬删除。
+设置 `PRIVCHAT_TEST_DATABASE_URL`（翰高可指向 `/highgo`）和可选 `PG_MODULE` 后运行。
+`cargo test --test split_directory_db_test` 验证实际 SQLx、用户仓库和跨库事件消费者。
+需要先准备项目 SQLx 编译期查询所需的数据库及 Rust 构建环境；Node SQL 回归不能代替 Rust 构建。
+
+## 旧共库模式（未配置 account.directory 时）
 
 切换后的唯一物理用户表是 Casdoor 的 `user`。**不保留 `privchat_users` 表、视图、别名视图或
 INSTEAD OF 触发器**。此前兼容视图方案已经移除。
@@ -54,7 +151,8 @@ BUILTIN 仅保留为旧配置兼容值，不能重新开启本地密码认证。
 
 ## 数据迁移
 
-尚未连接或修改实际业务数据库。历史 001 至 005 只作为升级输入保留，不改写发布基线。
+下列步骤说明旧共享库的显式迁移。拆库部署使用本文前面的 007 初始化流程。
+本地翰高实例的两个库已完成结构初始化，结果见 `reports/2026-12-01-highgo-initialization.json`；没有导入用户或组织数据。历史 001 至 005 只作为升级输入保留，不改写发布基线。
 006 安装显式迁移过程；它不会在没有身份映射时擅自合并员工账号。
 
 1. 在 Casdoor 初始化其完整 user 表，并通过 Casdoor 创建/确认原 IM 用户对应账号。
