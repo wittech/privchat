@@ -353,6 +353,8 @@ pub enum AccountMode {
     Builtin,
     Platform,
     Oidc,
+    #[serde(rename = "CASDOOR_REDIS")]
+    CasdoorRedis,
 }
 
 impl Default for AccountMode {
@@ -372,6 +374,8 @@ pub struct AccountConfig {
     #[serde(default)]
     pub oidc: Option<crate::auth::casdoor::CasdoorConfig>,
     #[serde(default)]
+    pub casdoor_redis: Option<crate::auth::casdoor_redis::CasdoorRedisConfig>,
+    #[serde(default)]
     pub directory: Option<crate::repository::casdoor_directory::DirectoryConfig>,
 }
 
@@ -381,6 +385,7 @@ impl Default for AccountConfig {
             mode: AccountMode::Platform,
             user_table: default_user_table(),
             oidc: None,
+            casdoor_redis: None,
             directory: None,
         }
     }
@@ -400,6 +405,15 @@ impl AccountConfig {
                 anyhow::ensure!(oidc.organization==directory.organization,"OIDC and directory organization must match");
             }
         }
+        if self.mode == AccountMode::CasdoorRedis {
+            anyhow::ensure!(self.oidc.is_none(), "CASDOOR_REDIS cannot configure account.oidc");
+            let redis = self.casdoor_redis.as_ref().ok_or_else(|| anyhow::anyhow!("CASDOOR_REDIS requires account.casdoor_redis"))?;
+            redis.validate()?;
+            let directory = self.directory.as_ref().ok_or_else(|| anyhow::anyhow!("CASDOOR_REDIS requires split account.directory"))?;
+            anyhow::ensure!(redis.organization == directory.organization, "Redis and directory organization must match");
+            return Ok(());
+        }
+        anyhow::ensure!(self.casdoor_redis.is_none(), "account.casdoor_redis requires CASDOOR_REDIS mode");
         match (&self.mode, &self.oidc) {
             (AccountMode::Oidc, Some(oidc)) => oidc.validate(),
             (AccountMode::Oidc, None) => anyhow::bail!("account.mode=OIDC requires [account.oidc]"),
@@ -697,8 +711,9 @@ impl ServerConfig {
                 "BUILTIN" => self.account.mode = AccountMode::Builtin,
                 "PLATFORM" => self.account.mode = AccountMode::Platform,
                 "OIDC" => self.account.mode = AccountMode::Oidc,
+                "CASDOOR_REDIS" => self.account.mode = AccountMode::CasdoorRedis,
                 other => tracing::warn!(
-                    "PRIVCHAT_ACCOUNT_MODE 非法值 '{}'（仅支持 BUILTIN / PLATFORM / OIDC），保留默认 {:?}",
+                    "PRIVCHAT_ACCOUNT_MODE 非法值 '{}'（仅支持 BUILTIN / PLATFORM / OIDC / CASDOOR_REDIS），保留默认 {:?}",
                     other,
                     self.account.mode
                 ),
@@ -1446,6 +1461,7 @@ struct TomlAccountConfig {
     mode: Option<AccountMode>,
     user_table: Option<String>,
     oidc: Option<crate::auth::casdoor::CasdoorConfig>,
+    casdoor_redis: Option<crate::auth::casdoor_redis::CasdoorRedisConfig>,
     directory: Option<crate::repository::casdoor_directory::DirectoryConfig>,
 }
 
@@ -1942,6 +1958,7 @@ impl TryFrom<TomlConfig> for ServerConfig {
                 config.account.mode = mode;
             }
             config.account.oidc = account.oidc;
+            config.account.casdoor_redis = account.casdoor_redis;
             config.account.directory = account.directory;
             if let Some(table) = account.user_table { config.account.user_table = table; }
         }

@@ -22,7 +22,7 @@ handler_max_inflight = 2000
 # server 端用户面 RPC（account/auth/login | account/user/register | account/auth/refresh）一律 forbidden。
 # 也可通过 env 覆盖：PRIVCHAT_ACCOUNT_MODE=BUILTIN | PLATFORM
 [account]
-mode = "PLATFORM"
+mode = "CASDOOR_REDIS"
 user_table = "public.user"
 
 [account.directory]
@@ -103,7 +103,7 @@ max_channel_subscribers_online = 20000
 [file]
 default_storage_source_id = 0
 server_port = 9083
-server_api_base_url = "http://127.0.0.1:9083/api/app"
+server_api_base_url = "https://im.aigjy.com/api/app"
 
 [[file.storage_sources]]
 id = 0
@@ -279,3 +279,9 @@ auto_send_welcome = true
 #   > 0  : 普通用户仅能在发送后该秒数内撤回（例如 172800 = 48 小时）
 #   0    : 不限制时效，普通用户任意时间均可撤回自己的消息
 recall_time_limit_secs = 0
+
+[account.casdoor_redis]
+url_env = "CASDOOR_AUTH_REDIS_URL"
+organization = "organization_hn"
+client_id = "b57b8f375cb55c5498423212be543d0f"
+recheck_interval_seconds = 30

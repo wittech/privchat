@@ -156,7 +156,7 @@ impl MessageHandler for ConnectMessageHandler {
         }
 
         // 2. 验证 JWT token
-        let claims = match self.jwt_service.verify_token(token) {
+        let claims = match self.jwt_service.verify_client_access(token, Some(&connect_request.device_info.device_id)).await {
             Ok(claims) => {
                 info!(
                     "✅ ConnectMessageHandler: Token 验证成功，用户: {}",

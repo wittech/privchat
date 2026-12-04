@@ -63,6 +63,9 @@ impl TokenIssueService {
         request: IssueTokenRequest,
         ip_address: String,
     ) -> Result<IssueTokenResponse> {
+        if self.jwt_service.uses_casdoor_redis() {
+            return Err(ServerError::Unauthorized("Use Casdoor mobile login in CASDOOR_REDIS mode".into()));
+        }
         if self.oidc_required {
             return Err(ServerError::Unauthorized("OIDC mode requires /auth/oidc/exchange".into()));
         }

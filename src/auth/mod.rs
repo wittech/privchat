@@ -19,6 +19,7 @@
 
 pub mod device_id;
 pub mod casdoor;
+pub mod casdoor_redis;
 pub mod device_manager;
 pub mod device_manager_db;
 pub mod models;

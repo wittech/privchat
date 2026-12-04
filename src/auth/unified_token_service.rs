@@ -167,6 +167,9 @@ impl UnifiedTokenService {
 
     /// `/api/service/auth/issue`。spec §6.1 service-only。
     pub async fn issue(&self, params: IssueParams) -> Result<IssueResult> {
+        if self.rsa.uses_casdoor_redis() {
+            return Err(ServerError::Unauthorized("Use Casdoor mobile login in CASDOOR_REDIS mode".into()));
+        }
         if params.user_id == 0 {
             return Err(ServerError::Validation("user_id 不能为 0".to_string()));
         }
@@ -280,6 +283,9 @@ impl UnifiedTokenService {
     /// 完整校验：签名 / typ=refresh / jti 存在 / token_hash 匹配 / 未过期 / 未 revoked /
     /// device_id 一致 / session_version 仍是 DB 当前值。
     pub async fn refresh(&self, refresh_token: &str, device_id: &str) -> Result<IssueResult> {
+        if self.rsa.uses_casdoor_redis() {
+            return Err(ServerError::Unauthorized("Refresh tokens through Casdoor in CASDOOR_REDIS mode".into()));
+        }
         crate::auth::validate_device_id(device_id)?;
         // 1) RS256 验签 + typ=refresh
         // refresh token 本身验不过（过期 / 验签失败 / kid 未知）同样是"会话没了"，
@@ -411,6 +417,16 @@ impl UnifiedTokenService {
 
     /// `/api/service/auth/introspect`。返回权威 active=true/false（不缓存）。
     pub async fn introspect(&self, token: &str) -> IntrospectResult {
+        if self.rsa.uses_casdoor_redis() {
+            return match self.rsa.verify_client_access(token, None).await {
+                Ok(c) => IntrospectResult {
+                    active: true, user_id: c.sub.parse().ok(), device_id: Some(c.device_id),
+                    session_version: Some(c.session_version), scope: Some(c.scope),
+                    audience: Some(c.aud), expires_at: Some(c.exp), jti: Some(c.jti), reason: None,
+                },
+                Err(_) => IntrospectResult::inactive("casdoor_session_invalid_or_unavailable"),
+            };
+        }
         // 1) 验签：access 或 refresh 都接受（spec 没规定 introspect 限定 access）
         let claims = match self.rsa.verify(token, TOKEN_TYPE_ACCESS) {
             Ok(c) => c,

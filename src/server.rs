@@ -495,7 +495,12 @@ impl ChatServer {
         info!("🔧 初始化认证服务...");
 
         // 1. 创建统一 Token 服务（HTTP API + IM RPC 共用同一实例）
-        let jwt_service = Arc::new(crate::auth::TokenService::from_config(config.jwt.clone())?);
+        let casdoor_redis = if let Some(redis_config) = &config.account.casdoor_redis {
+            let directory = directory.clone().ok_or_else(|| ServerError::Validation("Casdoor Redis requires split directory".into()))?;
+            Some(Arc::new(crate::auth::casdoor_redis::CasdoorRedisAuth::new(redis_config.clone(), pool.clone(), directory).await?))
+        } else { None };
+        let jwt_service = Arc::new(crate::auth::TokenService::from_config(config.jwt.clone())?
+            .with_casdoor_redis(casdoor_redis.clone()));
         info!(
             "✅ Token 服务初始化完成 algorithm={:?} kid={} access_ttl={}s refresh_ttl={}s",
             config.jwt.algorithm,
@@ -554,6 +559,10 @@ impl ChatServer {
         // 🔐 5. 创建认证会话管理器（用于 RPC 权限控制）
         let auth_session_manager = Arc::new(crate::infra::SessionManager::new(24)); // 24 小时超时
         info!("✅ 认证会话管理器初始化完成");
+        if let Some(auth) = &casdoor_redis {
+            auth.start_rechecks(auth_session_manager.clone(), connection_manager.clone());
+            info!("Casdoor Redis client authentication enabled");
+        }
 
         // 🔐 6. 创建认证中间件
         let auth_middleware = Arc::new(crate::middleware::AuthMiddleware::new(

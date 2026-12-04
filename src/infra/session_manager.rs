@@ -58,6 +58,15 @@ pub struct SessionManager {
 }
 
 impl SessionManager {
+    pub fn casdoor_sessions(&self) -> Vec<(SessionId, UnifiedTokenClaims)> {
+        self.sessions.iter().filter(|entry| entry.jwt_claims.jti.starts_with("casdoor-redis:"))
+            .map(|entry| (entry.key().clone(), entry.jwt_claims.clone())).collect()
+    }
+
+    pub fn unbind_if_token(&self, id: &SessionId, jti: &str) -> bool {
+        self.sessions.remove_if(id, |_, info| info.jwt_claims.jti == jti).is_some()
+    }
+
     /// 创建新的会话管理器
     ///
     /// # 参数

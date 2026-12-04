@@ -100,6 +100,7 @@ pub struct JwkSet {
 
 /// 统一 token 服务。HTTP + IM 共用同一实例。
 pub struct TokenService {
+    casdoor_redis: Option<std::sync::Arc<crate::auth::casdoor_redis::CasdoorRedisAuth>>,
     algorithm: Algorithm,
     encoding_key: EncodingKey,
     decoding_key: DecodingKey,
@@ -122,6 +123,24 @@ impl std::fmt::Debug for TokenService {
 }
 
 impl TokenService {
+    pub fn with_casdoor_redis(mut self, auth: Option<std::sync::Arc<crate::auth::casdoor_redis::CasdoorRedisAuth>>) -> Self {
+        self.casdoor_redis = auth;
+        self
+    }
+
+    pub fn uses_casdoor_redis(&self) -> bool { self.casdoor_redis.is_some() }
+
+    pub async fn verify_client_access(&self, token: &str, device: Option<&str>) -> Result<UnifiedTokenClaims> {
+        if let Some(auth) = &self.casdoor_redis {
+            return auth.verify(token, device).await;
+        }
+        let claims = self.verify_token(token)?;
+        if device.is_some_and(|id| id != claims.device_id) {
+            return Err(ServerError::Unauthorized("Token device mismatch".into()));
+        }
+        Ok(claims)
+    }
+
     /// 从 [`JwtConfig`] 加载密钥（按算法分支）。
     pub fn from_config(config: JwtConfig) -> Result<Self> {
         config
@@ -134,6 +153,7 @@ impl TokenService {
                 let encoding_key = EncodingKey::from_secret(secret);
                 let decoding_key = DecodingKey::from_secret(secret);
                 Ok(Self {
+                    casdoor_redis: None,
                     algorithm: Algorithm::HS256,
                     encoding_key,
                     decoding_key,
@@ -165,6 +185,7 @@ impl TokenService {
                 let jwk = build_jwk_from_pem(&pub_pem, &config.kid)?;
 
                 Ok(Self {
+                    casdoor_redis: None,
                     algorithm: Algorithm::RS256,
                     encoding_key,
                     decoding_key,
