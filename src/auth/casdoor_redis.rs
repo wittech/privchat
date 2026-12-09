@@ -1,5 +1,5 @@
 //! Casdoor mobile access records are authoritative; IM keeps its device state.
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashSet, sync::Arc, time::Duration};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -18,6 +18,8 @@ pub struct CasdoorRedisConfig {
     pub url_env: String,
     pub organization: String,
     pub client_id: String,
+    #[serde(default)]
+    pub additional_client_ids: Vec<String>,
     #[serde(default = "default_interval")]
     pub recheck_interval_seconds: u64,
 }
@@ -25,6 +27,11 @@ fn default_interval() -> u64 { 30 }
 impl CasdoorRedisConfig {
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(!self.url_env.is_empty() && !self.organization.is_empty() && !self.client_id.is_empty(), "incomplete account.casdoor_redis");
+        let mut ids = HashSet::from([self.client_id.as_str()]);
+        for id in &self.additional_client_ids {
+            anyhow::ensure!(!id.is_empty() && id.trim() == id && ids.insert(id.as_str()),
+                "invalid or duplicate additional Casdoor Client ID");
+        }
         anyhow::ensure!((1..=300).contains(&self.recheck_interval_seconds), "Redis recheck interval must be 1..300 seconds");
         Ok(())
     }
@@ -44,7 +51,9 @@ struct AccessRecord {
 
 impl AccessRecord {
     fn validate(&self, config: &CasdoorRedisConfig, now: i64) -> Result<()> {
-        if self.organization != config.organization || self.client_id != config.client_id
+        if self.organization != config.organization
+            || (self.client_id != config.client_id
+                && !config.additional_client_ids.contains(&self.client_id))
             || self.expires_at <= now || self.user_id.is_empty() || self.session_id.is_empty() {
             return Err(denied());
         }
@@ -183,7 +192,7 @@ mod tests {
     use super::*;
 
     fn config() -> CasdoorRedisConfig {
-        CasdoorRedisConfig { url_env: "TEST_REDIS_URL".into(), organization: "org".into(), client_id: "app".into(), recheck_interval_seconds: 30 }
+        CasdoorRedisConfig { url_env: "TEST_REDIS_URL".into(), organization: "org".into(), client_id: "app".into(), additional_client_ids: vec!["web-app".into()], recheck_interval_seconds: 30 }
     }
 
     fn record() -> AccessRecord {
@@ -215,6 +224,13 @@ mod tests {
         let mut value = record();
         value.client_id = "another-app".into();
         assert!(value.validate(&config(), 1999).is_err());
+    }
+
+    #[test]
+    fn accepts_configured_website_client() {
+        let mut value = record();
+        value.client_id = "web-app".into();
+        assert!(value.validate(&config(), 1999).is_ok());
     }
 
     #[test]

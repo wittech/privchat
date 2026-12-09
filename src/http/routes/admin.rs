@@ -148,6 +148,7 @@ pub fn create_route() -> Router<AdminServerState> {
         .route("/messages/{message_id}/revoke", post(revoke_message))
         .route("/messages/send-system", post(send_system_message))
         .route("/messages/send", post(send_message))
+        .route("/messages/send-custom", post(send_notification_card))
         .route(
             "/system-messages/send-to-user",
             post(send_system_message_to_user),
@@ -2123,6 +2124,59 @@ struct SendSystemMessageToUserRequest {
     metadata: Option<serde_json::Value>,
     /// 发送者 user_id（可选，缺省 SYSTEM_USER_ID）。**必须** user_type ∈ {1,2}。
     sender_id: Option<u64>,
+}
+
+/// POST /api/service/messages/send-custom — service-authorized direct card.
+async fn send_notification_card(
+    State(state): State<AdminServerState>,
+    headers: HeaderMap,
+    Json(request): Json<crate::service::notification_card::SendNotificationCardRequest>,
+) -> ApiResult<Value> {
+    verify_service_key(&headers, &state).await?;
+    let (metadata, content) = request.normalize()?;
+    // Validate before creating a channel. The caller may select an ordinary,
+    // system or bot sender, but may not revive deleted/forbidden identities.
+    for user_id in [request.sender_id, request.receiver_id] {
+        let active: Option<(bool, i16)> = sqlx::query_as(
+            "SELECT NOT (is_forbidden OR is_deleted), user_type FROM public.\"user\" WHERE user_id=$1",
+        )
+        .bind(user_id as i64)
+        .fetch_optional(state.channel_service.pool())
+        .await
+        .map_err(|e| ServerError::Database(format!("查询通知用户失败: {e}")))?;
+        match active {
+            Some((true, kind)) if kind != 3 => {},
+            Some((true, 3)) => return Err(ServerError::Validation(
+                "assistant identities require the dedicated assistant messaging flow".into(),
+            )),
+            _ => return Err(ServerError::Validation(format!("用户 {user_id} 不存在或已停用"))),
+        }
+    }
+    let channel_id = state.channel_service
+        .ensure_direct_channel_for_admin(request.sender_id, request.receiver_id).await?;
+    let result = state.message_service.send_message(crate::service::ServerSendMessageRequest {
+        channel_id,
+        sender_id: request.sender_id,
+        content,
+        message_type: privchat_protocol::ContentMessageType::System,
+        metadata,
+        channel_type: privchat_protocol::protocol::ChannelType::Direct.as_wire(),
+        recipient_user_ids: vec![request.sender_id, request.receiver_id],
+        dedup_key: None,
+        attachment_refs_override: None,
+    }).await.map_err(|error| match error.downcast::<ServerError>() {
+        Ok(error) => error,
+        Err(error) => ServerError::Internal(format!("发送通知卡片失败: {error}")),
+    })?;
+    Ok(ApiEnvelope::ok(json!({
+        "success": true,
+        "sender_id": request.sender_id,
+        "receiver_id": request.receiver_id,
+        "channel_id": channel_id,
+        "message_id": result.message_id,
+        "created_at": result.created_at,
+        "message_type": 5
+    })))
 }
 
 async fn send_system_message_to_user(

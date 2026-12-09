@@ -977,7 +977,18 @@ fn push_from_claim(claim: &ClaimedDispatchRecipient) -> Result<PushMessageReques
             // 三代客户端都能解——旧 APK（JSON-first，解不了 FB 会 lossy 成「控制符+长度字节+正文」
             // 写本地库）、新 TS（JSON 优先）、新 Rust SDK（FB 失败落 JSON）。FlatBuffers 推送升级
             // 必须等客户端能力协商（CODEX-9 P1/D2 additive migration）就位后再开，禁止再裸切。
-            serde_json::to_vec(&message.payload.to_legacy()).map_err(|e| {
+            serde_json::to_vec(&{
+                let mut envelope = message.payload.to_legacy();
+                if message.message_type == ContentMessageType::System {
+                    if let Some(metadata) = claim.content.get("metadata") {
+                        if metadata.get("bizType").and_then(serde_json::Value::as_str)
+                            == Some("notification_card") {
+                            envelope.metadata = Some(metadata.clone());
+                        }
+                    }
+                }
+                envelope
+            }).map_err(|e| {
                 ServerError::Protocol(format!("encode message payload failed: {e}"))
             })?,
         ),
@@ -1067,6 +1078,37 @@ mod tests {
             sender_id: 9,
             event_schema_version: Some(CANONICAL_TIMELINE_EVENT_SCHEMA_V1 as i16),
             canonical_event: Some(event.encode_fb().unwrap()),
+        }
+    }
+
+    #[test]
+    fn notification_card_is_preserved_with_and_without_canonical_event() {
+        let event = CanonicalTimelineEvent::NewMessage(NewMessageEvent {
+            message_type: ContentMessageType::System,
+            payload: MessagePayloadEnvelope {
+                content: "活动通知".into(),
+                ..Default::default()
+            },
+        });
+        let metadata = serde_json::json!({
+            "bizType":"notification_card", "source":{"logo":"","name":"党务活动"},
+            "time":154562646656_u64, "image":"", "title":"活动通知",
+            "description":"", "items":[], "routes":[]
+        });
+        let mut claim = claim_fixture();
+        claim.message_type = "system".into();
+        claim.content = serde_json::json!({"content":"活动通知", "metadata":metadata});
+        claim.canonical_event = Some(event.encode_fb().unwrap());
+        for canonical in [true, false] {
+            if !canonical {
+                claim.canonical_event = None;
+                claim.event_schema_version = None;
+            }
+            let push = push_from_claim(&claim).unwrap();
+            let envelope: serde_json::Value = serde_json::from_slice(&push.payload).unwrap();
+            assert_eq!(push.message_type, 5);
+            assert_eq!(envelope["metadata"], metadata);
+            assert_eq!(envelope["content"], "活动通知");
         }
     }
 

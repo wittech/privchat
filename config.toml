@@ -284,4 +284,5 @@ recall_time_limit_secs = 0
 url_env = "CASDOOR_AUTH_REDIS_URL"
 organization = "organization_hn"
 client_id = "b57b8f375cb55c5498423212be543d0f"
+additional_client_ids = ["999755a762e24190fb4a87660115fdff"]
 recheck_interval_seconds = 30

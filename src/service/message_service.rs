@@ -205,9 +205,12 @@ impl MessageService {
                 links: privchat_protocol::MessageLink::list_from_metadata(&req.metadata),
             },
         });
-        let (_, commit_content) = canonical_event
+        let (_, mut commit_content) = canonical_event
             .to_legacy_commit(req.channel_id, req.channel_type)
             .map_err(|error| anyhow::anyhow!("构造兼容消息投影失败: {error}"))?;
+        if req.message_type == ContentMessageType::System {
+            crate::service::notification_card::attach_card(&req.metadata, &mut commit_content);
+        }
         let message = Message {
             message_id,
             channel_id: req.channel_id,

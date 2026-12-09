@@ -31,6 +31,29 @@ use crate::model::channel::{
 use crate::repository::{ChannelRepository, PgChannelRepository};
 use crate::rpc::qr::{generate_qr_key, is_qr_key_unique_violation};
 
+// One round trip for all previews; LATERAL uses the per-channel timeline index.
+// Membership matches message/history/get: direct participants, or active group/
+// room participants. Temporary hide is client state, not message visibility.
+const CHANNEL_MESSAGE_PREVIEWS_SQL: &str = r#"
+    SELECT c.channel_id, preview.content, preview.created_at
+    FROM privchat_channels c
+    CROSS JOIN LATERAL (
+        SELECT public.privchat_message_preview(m.content, m.message_type, m.revoked) AS content,
+               m.created_at
+        FROM privchat_messages m
+        WHERE m.channel_id = c.channel_id AND m.deleted = false
+          AND public.privchat_message_preview(m.content, m.message_type, m.revoked) IS NOT NULL
+        ORDER BY m.pts DESC, m.message_id DESC
+        LIMIT 1
+    ) preview
+    WHERE c.channel_id = ANY($1::bigint[])
+      AND ((c.channel_type = 0 AND (c.direct_user1_id = $2 OR c.direct_user2_id = $2))
+        OR (c.channel_type <> 0 AND EXISTS (
+            SELECT 1 FROM privchat_channel_participants p
+            WHERE p.channel_id = c.channel_id AND p.user_id = $2 AND p.left_at IS NULL
+        )))
+"#;
+
 /// 最后消息预览
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LastMessagePreview {
@@ -230,6 +253,10 @@ impl ChannelService {
                     sender_id, target_user_id, e
                 ))
             })?;
+        // System messages skip unread increments, so list membership must not
+        // depend on that side effect. Also repair existing direct channels.
+        self.ensure_user_channel_rows(channel.id, &[sender_id, target_user_id])
+            .await?;
         Ok(channel.id)
     }
 
@@ -2691,6 +2718,24 @@ impl ChannelService {
         .map_err(|e| ServerError::Database(format!("查询频道同步分页失败: {}", e)))?;
 
         let (page, has_more) = take_sync_page(rows, limit as usize);
+        // Batch only the selected page. Check authoritative membership again:
+        // a stale user_channels row must never expose a departed member's text.
+        // Read the timeline instead of trusting the legacy last_message_id,
+        // which may point to a deleted message or an internal system event.
+        let channel_ids: Vec<i64> = page.iter().map(|row| row.channel_id).collect();
+        let previews: HashMap<i64, (String, i64)> = if channel_ids.is_empty() {
+            HashMap::new()
+        } else {
+            sqlx::query_as::<_, (i64, String, i64)>(CHANNEL_MESSAGE_PREVIEWS_SQL)
+                .bind(&channel_ids)
+                .bind(user_id as i64)
+                .fetch_all(self.pool())
+                .await
+                .map_err(|e| ServerError::Database(format!("查询会话摘要失败: {}", e)))?
+                .into_iter()
+                .map(|(id, content, timestamp)| (id, (content, timestamp)))
+                .collect()
+        };
         let items: Vec<SyncEntityItem> = page
             .iter()
             .map(|row| {
@@ -2731,10 +2776,11 @@ impl ChannelService {
                     row.group_avatar_url.clone().unwrap_or_default()
                 };
 
-                // Conversation preview content is a client-side projection of
-                // locally loaded messages. Keep this legacy wire field empty;
-                // the server only supplies the authoritative ordering time.
-                let last_msg_timestamp = row.last_message_at.unwrap_or(0);
+                // Body and milliseconds always belong to the same visible message.
+                let (last_msg_content, last_msg_timestamp) = previews
+                    .get(&row.channel_id)
+                    .cloned()
+                    .unwrap_or_else(|| (String::new(), 0));
 
                 let channel_type = match channel_type_enum {
                     ChannelType::Direct => 1i64,
@@ -2749,7 +2795,7 @@ impl ChannelService {
                     name: Some(channel_name),
                     avatar: Some(channel_avatar),
                     unread_count: Some(row.unread_count),
-                    last_msg_content: Some(String::new()),
+                    last_msg_content: Some(last_msg_content),
                     last_msg_timestamp: Some(last_msg_timestamp),
                     top: Some(if row.is_pinned { 1 } else { 0 }),
                     mute: Some(if row.is_muted { 1 } else { 0 }),
@@ -4484,6 +4530,92 @@ mod tests {
         let page = vec![3_u64, 7_u64, 9_u64];
         assert_eq!(next_version_from_page(&page, 2, |v| *v), 9);
         assert_eq!(next_version_from_page::<u64, _>(&[], 12, |v| *v), 12);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a migrated PRIVCHAT_TEST_DATABASE_URL"]
+    async fn admin_direct_ensures_both_list_rows_and_repairs_existing_channel() {
+        let service = open_test_service().await.expect("test database required");
+        let sender = 939_301_u64;
+        let receiver = 939_302_u64;
+        ensure_user(&service, sender, "admin_direct_sender").await;
+        ensure_user(&service, receiver, "admin_direct_receiver").await;
+        let id = service.ensure_direct_channel_for_admin(sender, receiver).await.unwrap();
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM privchat_user_channels WHERE channel_id=$1",
+        ).bind(id as i64).fetch_one(service.pool()).await.unwrap();
+        assert_eq!(count, 2);
+        sqlx::query("UPDATE privchat_user_channels SET is_pinned=true, unread_count=7 WHERE channel_id=$1 AND user_id=$2")
+            .bind(id as i64).bind(sender as i64).execute(service.pool()).await.unwrap();
+        sqlx::query("DELETE FROM privchat_user_channels WHERE channel_id=$1 AND user_id=$2")
+            .bind(id as i64).bind(receiver as i64).execute(service.pool()).await.unwrap();
+        assert_eq!(service.ensure_direct_channel_for_admin(sender, receiver).await.unwrap(), id);
+        let rows: Vec<(i64, bool, i32)> = sqlx::query_as(
+            "SELECT user_id,is_pinned,unread_count FROM privchat_user_channels WHERE channel_id=$1 ORDER BY user_id",
+        ).bind(id as i64).fetch_all(service.pool()).await.unwrap();
+        assert_eq!(rows, vec![(sender as i64, true, 7), (receiver as i64, false, 0)]);
+        cleanup_channel(&service, id).await;
+        cleanup_user(&service, sender).await;
+        cleanup_user(&service, receiver).await;
+    }
+
+    /// Requires a disposable migrated PostgreSQL database. Explicitly ignored
+    /// rather than silently passing when the database is unavailable.
+    #[tokio::test]
+    #[ignore = "requires PRIVCHAT_TEST_DATABASE_URL with migration 009 applied"]
+    async fn channel_preview_sync_tracks_message_lifecycle() {
+        let service = open_test_service().await.expect("test database required");
+        let user_id = 939_101;
+        let peer_id = 939_102;
+        ensure_user(&service, user_id, "preview_owner").await;
+        ensure_user(&service, peer_id, "preview_peer").await;
+        let response = service.create_channel(user_id, CreateChannelRequest {
+            channel_type: ChannelType::Direct,
+            name: None,
+            description: None,
+            member_ids: vec![peer_id],
+            is_public: None,
+            max_members: None,
+        }).await.unwrap();
+        assert!(response.success);
+        let channel_id = response.channel.id;
+        let empty = service.sync_entities_page_for_channels(user_id, None, None, 100).await.unwrap();
+        let item = empty.items.iter().find(|i| i.entity_id == channel_id.to_string()).unwrap();
+        assert_eq!(item.payload.as_ref().unwrap()["last_msg_content"], "");
+        assert_eq!(item.payload.as_ref().unwrap()["last_msg_timestamp"], 0);
+        let before = item.version;
+        for (id, pts, kind, body, timestamp) in [
+            (939_201_i64, 1_i64, 0_i16, "第一条", 1_700_000_000_000_i64),
+            (939_202, 2, 5, r#"{"content":"新的通知\n请查看","metadata":{"secret":true}}"#, 1_700_000_001_000),
+            (939_203, 3, 5, r#"{"type":"system.friend_request","content":"internal"}"#, 1_700_000_002_000),
+        ] {
+            sqlx::query("INSERT INTO privchat_messages (message_id, channel_id, sender_id, pts, message_type, content, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+                .bind(id).bind(channel_id as i64).bind(peer_id as i64).bind(pts)
+                .bind(kind).bind(body).bind(timestamp).execute(service.pool()).await.unwrap();
+        }
+        let page = service.sync_entities_page_for_channels(user_id, Some(before), None, 100).await.unwrap();
+        let item = page.items.iter().find(|i| i.entity_id == channel_id.to_string()).unwrap();
+        let payload = item.payload.as_ref().unwrap();
+        assert_eq!(payload["last_msg_content"], "新的通知 请查看");
+        assert_eq!(payload["last_msg_timestamp"], 1_700_000_001_000_i64);
+        let before_recall = item.version;
+        sqlx::query("UPDATE privchat_messages SET revoked = true WHERE message_id = 939202")
+            .execute(service.pool()).await.unwrap();
+        let page = service.sync_entities_page_for_channels(user_id, Some(before_recall), None, 100).await.unwrap();
+        let item = page.items.iter().find(|i| i.entity_id == channel_id.to_string()).unwrap();
+        assert_eq!(item.payload.as_ref().unwrap()["last_msg_content"], "消息已撤回");
+        let before_delete = item.version;
+        sqlx::query("UPDATE privchat_messages SET deleted = true WHERE message_id = 939202")
+            .execute(service.pool()).await.unwrap();
+        let page = service.sync_entities_page_for_channels(user_id, Some(before_delete), None, 100).await.unwrap();
+        let item = page.items.iter().find(|i| i.entity_id == channel_id.to_string()).unwrap();
+        assert_eq!(item.payload.as_ref().unwrap()["last_msg_content"], "第一条");
+        assert_eq!(item.payload.as_ref().unwrap()["last_msg_timestamp"], 1_700_000_000_000_i64);
+        sqlx::query("DELETE FROM privchat_messages WHERE channel_id = $1")
+            .bind(channel_id as i64).execute(service.pool()).await.unwrap();
+        cleanup_channel(&service, channel_id).await;
+        cleanup_user(&service, user_id).await;
+        cleanup_user(&service, peer_id).await;
     }
 
     /// P1-15：channels 内存 cache 超 cap 时按最旧 updated_at 逐出；未超限 no-op。

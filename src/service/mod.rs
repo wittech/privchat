@@ -33,6 +33,7 @@ pub mod legacy_media_refs;
 pub mod media_ref_backfill;
 pub mod message_service;
 pub mod notification_service;
+pub mod notification_card;
 pub mod presence_service;
 pub mod push_service;
 // pub mod sync_service; // 已废弃，已迁移到 sync/sync_service.rs

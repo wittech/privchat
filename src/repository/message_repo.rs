@@ -491,12 +491,15 @@ impl PgMessageRepository {
                 request.message.message_type.as_str()
             )));
         }
-        let (commit_message_type, commit_content) = request
+        let (commit_message_type, mut commit_content) = request
             .event
             .to_legacy_commit(request.message.channel_id, request.channel_type as u8)
             .map_err(|error| {
                 DatabaseError::Database(format!("legacy event projection failed: {error}"))
             })?;
+        if request.message.message_type == privchat_protocol::ContentMessageType::System {
+            crate::service::notification_card::attach_card(&request.message.metadata, &mut commit_content);
+        }
         let canonical_event = request.event.encode_fb().map_err(|error| {
             DatabaseError::Database(format!("canonical event encoding failed: {error}"))
         })?;
