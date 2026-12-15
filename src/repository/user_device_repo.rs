@@ -108,6 +108,18 @@ impl UserDeviceRepository {
         Self { pool }
     }
 
+    pub async fn push_sender_name(&self, user_id: u64) -> Result<Option<String>> {
+        sqlx::query_scalar::<_, Option<String>>(
+            r#"SELECT COALESCE(NULLIF(BTRIM(display_name), ''), NULLIF(BTRIM(name), ''))
+               FROM "user" WHERE user_id = $1"#,
+        )
+        .bind(user_id as i64)
+        .fetch_optional(&self.pool)
+        .await
+        .map(|name| name.flatten())
+        .map_err(|e| ServerError::Database(format!("查询推送发送者名称失败: {e}")))
+    }
+
     /// 用户当前的未读消息总数（跨所有会话），用于 iOS 角标。
     ///
     /// 走 `idx_privchat_user_channels_unread` 这个部分索引（只覆盖 unread_count > 0），
@@ -481,24 +493,72 @@ impl UserDeviceRepository {
         locale: Option<&str>,
         push_sound: Option<bool>,
     ) -> Result<()> {
+        self.write_device_push_state(user_id, device_id, Some(apns_armed), push_token,
+            vendor, locale, push_sound, None).await
+    }
+
+    async fn write_device_push_state(
+        &self,
+        user_id: u64,
+        device_id: &str,
+        apns_armed: Option<bool>,
+        push_token: Option<&str>,
+        vendor: Option<&str>,
+        locale: Option<&str>,
+        push_sound: Option<bool>,
+        platform_override: Option<&str>,
+    ) -> Result<()> {
         let platform = self
             .query_platform(user_id, device_id)
             .await?
             .unwrap_or_else(|| "unknown".to_string());
         let token = push_token.map(|it| it.trim()).filter(|it| !it.is_empty());
-        let inferred_vendor = Self::resolve_vendor(vendor, &platform, token)?;
+        let platform = platform_override.unwrap_or(&platform);
+        let mut tx = self.pool.begin().await
+            .map_err(|e| ServerError::Database(format!("开始推送绑定事务失败: {e}")))?;
+        // 所有绑定入口使用同一事务锁，包含首次插入，避免并发绑定留下两个有效账号。
+        // 事务内仅执行绑定 SQL，不执行网络请求，也不阻塞推送读取。
+        sqlx::query("SELECT pg_advisory_xact_lock(726491038152::bigint)")
+            .execute(&mut *tx).await
+            .map_err(|e| ServerError::Database(format!("锁定推送绑定失败: {e}")))?;
+        let existing = sqlx::query_as::<_, (String, Option<String>)>(
+            "SELECT vendor, push_token FROM privchat_user_devices WHERE user_id=$1 AND device_id=$2",
+        ).bind(user_id as i64).bind(device_id).fetch_optional(&mut *tx).await
+            .map_err(|e| ServerError::Database(format!("读取推送绑定失败: {e}")))?;
+        let explicit_vendor = vendor.map(str::trim).filter(|it| !it.is_empty());
+        let effective_vendor = Self::resolve_vendor(
+            explicit_vendor.or_else(|| existing.as_ref().map(|row| row.0.as_str())),
+            platform, token,
+        )?;
+        if let Some((old_vendor, _)) = &existing {
+            if effective_vendor.as_str() != old_vendor && token.is_none() {
+                return Err(ServerError::BadRequest("切换推送通道必须同时提供 push_token".into()));
+            }
+        }
+        let effective_token = token.or_else(|| existing.as_ref().and_then(|row| row.1.as_deref()));
+        // 接管设备及同通道 token，旧账号无需成功执行退出也会解除关联。
+        // 无 token 的设置更新不接管其它账号的绑定。
+        if effective_token.is_some() {
+            sqlx::query(
+                "UPDATE privchat_user_devices SET push_token=NULL, apns_armed=false, updated_at=NOW() \
+                 WHERE (user_id <> $1 OR device_id <> $2) \
+                 AND (device_id=$2 OR (vendor=$3 AND push_token=$4))",
+            ).bind(user_id as i64).bind(device_id).bind(effective_vendor.as_str())
+                .bind(effective_token).execute(&mut *tx).await
+                .map_err(|e| ServerError::Database(format!("解除旧推送绑定失败: {e}")))?;
+        }
 
         // 使用 UPSERT，避免设备首次上报时行不存在导致更新无效。
         sqlx::query(
             r#"
             INSERT INTO privchat_user_devices (user_id, device_id, platform, vendor, push_token, apns_armed, locale, push_sound, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, true), NOW())
+            VALUES ($1, $2, $3, $4, $5, COALESCE($6, false), $7, COALESCE($8, true), NOW())
             ON CONFLICT (user_id, device_id)
             DO UPDATE SET
                 platform = EXCLUDED.platform,
                 vendor = EXCLUDED.vendor,
                 push_token = COALESCE(EXCLUDED.push_token, privchat_user_devices.push_token),
-                apns_armed = EXCLUDED.apns_armed,
+                apns_armed = COALESCE($6, privchat_user_devices.apns_armed),
                 -- 老客户端不报 locale，别把之前存好的值抹成 NULL。
                 locale = COALESCE(EXCLUDED.locale, privchat_user_devices.locale),
                 -- push_sound 同理：不报就保持原值，而不是被 default 顶回 true。
@@ -508,16 +568,17 @@ impl UserDeviceRepository {
         )
         .bind(user_id as i64)
         .bind(device_id)
-        .bind(&platform)
-        .bind(inferred_vendor.as_str())
-        .bind(token)
+        .bind(platform)
+        .bind(effective_vendor.as_str())
+        .bind(effective_token)
         .bind(apns_armed)
         .bind(locale.map(str::trim).filter(|it| !it.is_empty()))
         .bind(push_sound)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(|e| ServerError::Database(format!("更新设备推送状态失败: {}", e)))?;
-
+        tx.commit().await
+            .map_err(|e| ServerError::Database(format!("提交推送绑定失败: {e}")))?;
         Ok(())
     }
 
@@ -677,28 +738,8 @@ impl UserDeviceRepository {
         vendor: &str,
         push_token: &str,
     ) -> Result<()> {
-        sqlx::query(
-            r#"
-            INSERT INTO privchat_user_devices (user_id, device_id, platform, vendor, push_token)
-            VALUES ($1, $2, $3, $4, $5)
-            ON CONFLICT (user_id, device_id)
-            DO UPDATE SET
-                platform = EXCLUDED.platform,
-                vendor = EXCLUDED.vendor,
-                push_token = EXCLUDED.push_token,
-                updated_at = NOW()
-            "#,
-        )
-        .bind(user_id as i64)
-        .bind(device_id)
-        .bind(platform)
-        .bind(vendor)
-        .bind(push_token)
-        .execute(&self.pool)
-        .await
-        .map_err(|e| ServerError::Database(format!("注册设备失败: {}", e)))?;
-
-        Ok(())
+        self.write_device_push_state(user_id, device_id, None, Some(push_token),
+            Some(vendor), None, None, Some(platform)).await
     }
 
     /// 注销设备
@@ -723,6 +764,58 @@ impl UserDeviceRepository {
 mod push_preference_tests {
     use super::*;
     use sqlx::postgres::PgPoolOptions;
+
+    // 临时表遮蔽业务表，不写入真实用户或设备；单连接保证临时表始终可见。
+    async fn isolated_push_repo() -> Option<UserDeviceRepository> {
+        let url = crate::require_test_database_url()?;
+        let pool = PgPoolOptions::new().max_connections(1).connect(&url).await.unwrap();
+        sqlx::raw_sql(
+            "CREATE TEMP TABLE privchat_user_devices (
+                id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, device_id TEXT NOT NULL,
+                platform TEXT NOT NULL, vendor TEXT NOT NULL, push_token TEXT,
+                apns_armed BOOLEAN DEFAULT false, connected BOOLEAN DEFAULT false,
+                locale TEXT, push_sound BOOLEAN DEFAULT true, updated_at TIMESTAMPTZ DEFAULT NOW(),
+                UNIQUE(user_id, device_id));
+             CREATE TEMP TABLE privchat_devices (user_id BIGINT, device_id UUID, device_type TEXT);",
+        ).execute(&pool).await.unwrap();
+        Some(UserDeviceRepository::new(pool))
+    }
+
+    #[tokio::test]
+    async fn jpush_partial_update_preserves_vendor_and_token() {
+        let Some(repo) = isolated_push_repo().await else { return };
+        repo.register_or_update_device(1, "device-a", "android", "jpush", "registration-a").await.unwrap();
+        repo.update_device_push_state(1, "device-a", true, None, None, Some("en"), Some(false)).await.unwrap();
+        let device = repo.get_device(1, "device-a").await.unwrap().unwrap();
+        assert_eq!(device.vendor, PushVendor::Jpush);
+        assert_eq!(device.push_token.as_deref(), Some("registration-a"));
+        assert!(device.apns_armed);
+        assert!(!device.push_sound);
+        assert_eq!(device.locale.as_deref(), Some("en"));
+        assert!(repo.update_device_push_state(1, "device-a", true, None, Some("fcm"), None, None).await.is_err());
+        assert_eq!(repo.get_device(1, "device-a").await.unwrap().unwrap().vendor, PushVendor::Jpush);
+    }
+
+    #[tokio::test]
+    async fn jpush_account_switch_clears_old_binding() {
+        let Some(repo) = isolated_push_repo().await else { return };
+        repo.update_device_push_state(1, "phone", true, Some("registration-a"), Some("jpush"), None, None).await.unwrap();
+        repo.update_device_push_state(2, "phone", true, Some("registration-a"), Some("jpush"), None, None).await.unwrap();
+        let old = repo.get_device(1, "phone").await.unwrap().unwrap();
+        assert!(old.push_token.is_none());
+        assert!(!old.apns_armed);
+        // 旧账号延迟到达的设置更新不能恢复已清空的 token。
+        repo.update_device_push_state(1, "phone", true, None, None, None, Some(false)).await.unwrap();
+        assert!(repo.get_device(1, "phone").await.unwrap().unwrap().push_token.is_none());
+        assert_eq!(repo.get_device(2, "phone").await.unwrap().unwrap().push_token.as_deref(), Some("registration-a"));
+        // 设备 ID 改变、Registration ID 不变时也只能保留一个绑定。
+        repo.register_or_update_device(3, "new-phone-id", "android", "jpush", "registration-a").await.unwrap();
+        let old = repo.get_device(2, "phone").await.unwrap().unwrap();
+        assert!(old.push_token.is_none());
+        assert!(!old.apns_armed);
+        repo.update_device_push_state(2, "other-phone", true, Some("registration-b"), Some("jpush"), None, None).await.unwrap();
+        assert_eq!(repo.get_device(3, "new-phone-id").await.unwrap().unwrap().push_token.as_deref(), Some("registration-a"));
+    }
 
     async fn pool() -> Option<PgPool> {
         let url = crate::require_test_database_url()?;

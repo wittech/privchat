@@ -756,6 +756,17 @@ impl ServerConfig {
             }
         }
 
+        // JPush: credentials may be injected without putting secrets in TOML.
+        if let Ok(v) = env::var("PUSH_JPUSH_ENABLED") {
+            if let Some(v) = parse_env_bool(&v) { self.push.jpush.enabled = v; }
+        }
+        if let Ok(v) = env::var("PUSH_JPUSH_APP_KEY") { self.push.jpush.app_key = Some(v); }
+        if let Ok(v) = env::var("PUSH_JPUSH_MASTER_SECRET") { self.push.jpush.master_secret = Some(v); }
+        if let Ok(v) = env::var("PUSH_JPUSH_APNS_PRODUCTION") {
+            if let Some(v) = parse_env_bool(&v) { self.push.jpush.apns_production = v; }
+        }
+        if let Ok(v) = env::var("PUSH_JPUSH_ANDROID_CHANNEL_ID") { self.push.jpush.android_channel_id = Some(v); }
+
         // FCM
         if let Ok(v) = env::var("PUSH_FCM_ENABLED") {
             if let Some(parsed) = parse_env_bool(&v) {
@@ -1219,6 +1230,7 @@ struct TomlAdminConfig {
 
 #[derive(Debug, Deserialize)]
 struct TomlPushConfig {
+    jpush: Option<PushJpushConfig>,
     enabled: Option<bool>,
     apns: Option<TomlPushApnsConfig>,
     fcm: Option<TomlPushFcmConfig>,
@@ -1991,6 +2003,7 @@ impl TryFrom<TomlConfig> for ServerConfig {
         }
 
         if let Some(push) = toml.push {
+            if let Some(jpush) = push.jpush { config.push.jpush = jpush; }
             if let Some(enabled) = push.enabled {
                 config.push.enabled = enabled;
             }
@@ -2411,6 +2424,8 @@ impl RedisConfig {
 /// 推送总配置
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PushConfig {
+    #[serde(default)]
+    pub jpush: PushJpushConfig,
     /// 推送总开关
     pub enabled: bool,
     /// APNs 配置（iOS）
@@ -2458,6 +2473,7 @@ fn default_push_rate_limit_max() -> u32 {
 impl Default for PushConfig {
     fn default() -> Self {
         Self {
+            jpush: PushJpushConfig::default(),
             enabled: false,
             apns: PushApnsConfig::default(),
             fcm: PushFcmConfig::default(),
@@ -2473,6 +2489,36 @@ impl Default for PushConfig {
             rate_limit_window_secs: default_push_rate_limit_window_secs(),
             rate_limit_max: default_push_rate_limit_max(),
         }
+    }
+}
+
+/// JPush credentials must never be included in Debug output.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PushJpushConfig {
+    pub enabled: bool,
+    pub app_key: Option<String>,
+    pub master_secret: Option<String>,
+    pub apns_production: bool,
+    pub time_to_live: u32,
+    pub android_channel_id: Option<String>,
+}
+
+impl Default for PushJpushConfig {
+    fn default() -> Self {
+        Self { enabled: false, app_key: None, master_secret: None,
+            apns_production: true, time_to_live: 86400, android_channel_id: None }
+    }
+}
+
+impl std::fmt::Debug for PushJpushConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PushJpushConfig")
+            .field("enabled", &self.enabled)
+            .field("credentials_configured", &(self.app_key.is_some() && self.master_secret.is_some()))
+            .field("apns_production", &self.apns_production)
+            .field("time_to_live", &self.time_to_live)
+            .field("android_channel_id", &self.android_channel_id).finish()
     }
 }
 
@@ -3149,6 +3195,31 @@ port = 9001
 mod push_config_tests {
     use super::ServerConfig;
     use std::io::Write;
+
+    #[test]
+    fn jpush_fields_survive_toml_and_secrets_are_not_debugged() {
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        f.write_all(br#"
+[push]
+enabled = true
+[push.jpush]
+enabled = true
+app_key = "fixture-app-key"
+master_secret = "fixture-master-secret"
+apns_production = false
+time_to_live = 3600
+android_channel_id = "messages"
+"#).unwrap();
+        f.flush().unwrap();
+        let cfg = ServerConfig::from_toml_file(f.path()).unwrap();
+        assert!(cfg.push.jpush.enabled);
+        assert_eq!(cfg.push.jpush.app_key.as_deref(), Some("fixture-app-key"));
+        assert_eq!(cfg.push.jpush.master_secret.as_deref(), Some("fixture-master-secret"));
+        assert!(!cfg.push.jpush.apns_production);
+        assert_eq!(cfg.push.jpush.time_to_live, 3600);
+        assert_eq!(cfg.push.jpush.android_channel_id.as_deref(), Some("messages"));
+        assert!(!format!("{:?}", cfg.push.jpush).contains("fixture-master-secret"));
+    }
 
     /// 配置文件里的每一个推送字段都必须真的落到配置里。
     ///

@@ -1377,55 +1377,7 @@ impl MessageHandler for SendMessageHandler {
             }
         }
 
-        // ✨ 发布 MessageCommitted 事件（用于 Push）
-        // MVP 阶段：使用全局 EventBus（临时方案）
-        if let Some(event_bus) = get_global_event_bus() {
-            // 获取接收者 ID（私聊：另一个用户；群聊：所有其他成员）
-            let recipient_ids: Vec<u64> =
-                if channel.channel_type == crate::model::channel::ChannelType::Direct {
-                    // 私聊：获取另一个用户
-                    channel
-                        .get_member_ids()
-                        .into_iter()
-                        .filter(|&id| id != from_uid)
-                        .collect()
-                } else {
-                    // 群聊：所有其他成员
-                    channel
-                        .get_member_ids()
-                        .into_iter()
-                        .filter(|&id| id != from_uid)
-                        .collect()
-                };
-
-            // 为每个接收者发布事件（兼容旧逻辑，不指定 device_id）
-            for recipient_id in recipient_ids {
-                let event = crate::domain::events::DomainEvent::MessageCommitted {
-                    message_id: message.message_id,
-                    conversation_id: channel_id,
-                    sender_id: from_uid,
-                    recipient_id,
-                    content_preview: content.chars().take(50).collect(),
-                    channel_type: if channel.channel_type
-                        == crate::model::channel::ChannelType::Direct
-                    {
-                        1
-                    } else {
-                        2
-                    },
-                    message_type: content_message_type.as_str().to_string(),
-                    timestamp: message_record.created_at.timestamp(),
-                    device_id: None,
-                };
-
-                if let Err(e) = event_bus.publish(event) {
-                    warn!(
-                        "⚠️ SendMessageHandler: 发布 MessageCommitted 事件失败: {}",
-                        e
-                    );
-                }
-            }
-        }
+        // Push scheduling is centralized in committed_timeline_delivery_service.
 
         // 5.2. ✨ 处理@提及（使用客户端传递的用户ID列表）
         // 客户端已经选择了用户，mentioned_user_ids 是用户ID列表

@@ -1102,12 +1102,17 @@ impl ChatServer {
         );
         let planner_event_bus = Arc::clone(&event_bus);
         let planner_tx = push_tx.clone();
-        tokio::spawn(async move {
-            if let Err(e) = push_planner.start(planner_event_bus, planner_tx).await {
-                error!("❌ PushPlanner 启动失败: {}", e);
-            }
-        });
-        info!("✅ PushPlanner 后台任务已启动（ConnectionManager 在线检查 + 撤销/取消支持）");
+        if config.push.enabled {
+            let push_planner = push_planner.clone();
+            tokio::spawn(async move {
+                if let Err(e) = push_planner.start(planner_event_bus, planner_tx).await {
+                    error!("❌ PushPlanner 启动失败: {}", e);
+                }
+            });
+            info!("✅ PushPlanner 后台任务已启动（撤销/取消支持）");
+        } else {
+            info!("PushPlanner disabled by push.enabled");
+        }
 
         // 6. 根据配置初始化 Push Provider
         let fcm_provider = if config.push.enabled && config.push.fcm.enabled {
@@ -1599,6 +1604,10 @@ impl ChatServer {
             None
         };
 
+        let jpush_provider = if config.push.enabled && config.push.jpush.enabled {
+            Some(Arc::new(crate::push::provider::JpushProvider::new(config.push.jpush.clone())?))
+        } else { None };
+
         // 7. 创建 Push Worker（带设备 Repository 和状态管理器）
         let mut push_worker = crate::push::PushWorker::with_providers(
             push_rx,
@@ -1617,6 +1626,8 @@ impl ChatServer {
         )
         // 重试回投口：与 planner 共用同一条 intent 通道（push_tx），
         // 失败时按 10s/30s/120s 退避重投，最多 config.push.max_retry 次。
+        .with_jpush(jpush_provider)
+        .with_admission(push_planner)
         .with_retry(push_tx.clone(), config.push.max_retry);
         tokio::spawn(async move {
             if let Err(e) = push_worker.start().await {

@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 /// 推送平台
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub enum PushVendor {
+    Jpush,
     Apns,
     Fcm,
     Hms,    // Huawei / HarmonyOS push
@@ -35,6 +36,7 @@ pub enum PushVendor {
 impl PushVendor {
     pub fn as_str(&self) -> &'static str {
         match self {
+            PushVendor::Jpush => "jpush",
             PushVendor::Apns => "apns",
             PushVendor::Fcm => "fcm",
             PushVendor::Hms => "hms",
@@ -50,6 +52,7 @@ impl PushVendor {
 
     pub fn from_str(s: &str) -> Option<Self> {
         match s.to_lowercase().as_str() {
+            "jpush" | "jiguang" => Some(PushVendor::Jpush),
             "apns" => Some(PushVendor::Apns),
             "fcm" => Some(PushVendor::Fcm),
             "hms" | "huawei" | "huawei_push" | "harmony" | "harmonyos" => Some(PushVendor::Hms),
@@ -68,6 +71,9 @@ impl PushVendor {
 /// 推送 Payload
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PushPayload {
+    /// Resolved server-side; never trusted from client message content.
+    #[serde(default)]
+    pub sender_name: Option<String>,
     pub r#type: String, // "new_message"
     pub conversation_id: u64,
     /// 会话类型（客户端语义：1=单聊，2=群聊）。通知点击回流要用它选对会话页。
@@ -106,10 +112,87 @@ impl PushPayload {
                 locale.friend_request_body(name),
             );
         }
+        let title = if self.show_preview {
+            self.sender_name.as_deref().map(|s| notification_summary(s, 64))
+                .filter(|s| !s.is_empty()).unwrap_or_else(|| locale.default_title().to_string())
+        } else {
+            locale.default_title().to_string()
+        };
         (
-            locale.default_title().to_string(),
+            title,
             locale.render_body(&self.message_type, &self.content_preview, self.show_preview),
         )
+    }
+}
+
+/// Only whitelisted card display fields enter push previews, never routes/items/raw JSON.
+pub(crate) fn message_notification_preview(
+    message_type: &str,
+    content: &serde_json::Value,
+) -> (String, String) {
+    let metadata = content.get("metadata");
+    let parsed = metadata.and_then(|v| v.as_str())
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
+    let card = parsed.as_ref().or(metadata);
+    if let Some(card) = card.filter(|v| v.get("bizType").and_then(|v| v.as_str()) == Some("notification_card")) {
+        let title = card.get("title").and_then(|v| v.as_str()).unwrap_or_default().trim();
+        let description = card.get("description").and_then(|v| v.as_str()).unwrap_or_default().trim();
+        let body = match (title.is_empty(), description.is_empty()) {
+            (false, false) if title != description => format!("{title}：{description}"),
+            (false, _) => title.to_string(),
+            (_, false) => description.to_string(),
+            _ => String::new(),
+        };
+        if !body.is_empty() {
+            return ("notification_card".to_string(), notification_summary(&body, 200));
+        }
+    }
+    (message_type.to_string(), notification_summary(
+        content.get("content").and_then(|v| v.as_str()).unwrap_or_default(), 200,
+    ))
+}
+
+fn notification_summary(value: &str, limit: usize) -> String {
+    let compact = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = compact.chars();
+    let mut result: String = chars.by_ref().take(limit).collect();
+    if chars.next().is_some() { result.push('…'); }
+    result
+}
+
+#[cfg(test)]
+mod notification_preview_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn card_preview_handles_missing_fields_and_malformed_metadata() {
+        for (title, description, expected) in [
+            ("快递已发货", "", "快递已发货"),
+            ("", "配送中", "配送中"),
+            ("配送中", "配送中", "配送中"),
+        ] {
+            let (kind, preview) = message_notification_preview("system", &json!({
+                "metadata":{"bizType":"notification_card", "title":title, "description":description}
+            }));
+            assert_eq!(kind, "notification_card");
+            assert_eq!(preview, expected);
+        }
+        for metadata in [json!("invalid json"), json!({"bizType":"other", "title":"secret"})] {
+            let (kind, preview) = message_notification_preview("system", &json!({"metadata":metadata}));
+            assert_eq!(kind, "system");
+            assert_eq!(locale::PushLocale::ZhHans.render_body(&kind, &preview, true), "[系统消息]");
+        }
+    }
+
+    #[test]
+    fn text_preview_is_bounded_and_media_remains_a_placeholder() {
+        let (_, preview) = message_notification_preview("text", &json!({"content":"中".repeat(250)}));
+        assert_eq!(preview.chars().count(), 201);
+        assert!(preview.ends_with('…'));
+        assert_eq!(notification_summary(" 张三\n  同学 ", 64), "张三 同学");
+        assert_eq!(locale::PushLocale::ZhHans.render_body("image", "private-url", true), "[图片]");
+        assert_eq!(locale::PushLocale::ZhHans.render_body("text", "你好", true), "你好");
     }
 }
 
@@ -408,7 +491,7 @@ pub mod locale {
             if !show_preview {
                 return self.default_body().to_string();
             }
-            if message_type == "text" {
+            if message_type == "text" || message_type == "notification_card" {
                 let trimmed = content_preview.trim();
                 if !trimmed.is_empty() {
                     return trimmed.to_string();

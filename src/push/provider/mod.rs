@@ -17,6 +17,8 @@
 
 pub mod apns;
 pub mod fcm; // ✨ Phase 2: FCM Provider
+pub mod jpush;
+pub use jpush::JpushProvider;
 pub mod hms;
 pub mod lenovo;
 pub mod meizu;

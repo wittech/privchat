@@ -718,6 +718,29 @@ impl CommittedTimelineDeliveryService {
                 ));
             }
         };
+        // All committed sources, including HTTP cards and sync/submit, pass
+        // here. Publish before routing so successful delivery can cancel push.
+        if claim.user_id != claim.sender_id && push.topic.is_empty() {
+            if let Some(event_bus) = crate::handler::send_message_handler::get_global_event_bus() {
+                let (message_type, content_preview) = crate::push::types::message_notification_preview(
+                    &claim.message_type, &claim.content,
+                );
+                let event = crate::domain::events::DomainEvent::MessageCommitted {
+                    message_id: claim.server_msg_id as u64,
+                    conversation_id: claim.channel_id as u64,
+                    sender_id: claim.sender_id as u64,
+                    recipient_id: claim.user_id as u64,
+                    content_preview,
+                    channel_type: if claim.channel_type == 1 { 1 } else { 2 },
+                    message_type,
+                    timestamp: claim.server_timestamp / 1000,
+                    device_id: None,
+                };
+                if let Err(error) = event_bus.publish(event) {
+                    tracing::warn!(event_id=claim.event_id, %error, "push intent publication failed");
+                }
+            }
+        }
         match self
             .message_router
             .route_message_to_user(&(claim.user_id as u64), push.clone())

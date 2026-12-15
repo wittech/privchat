@@ -198,12 +198,13 @@ impl PushPlanner {
         Ok(())
     }
 
-    /// 推送准入（PUSH_SPEC §10）：同一会话 60s 内去重 + 同一用户 60s 内限流 10 条。
+    /// Worker 在取消窗口结束、设备可用后调用：同一会话去重 + 同一用户限流。
+    /// 这里统计实际发送尝试（包括 provider 失败），不统计排队后取消的消息。
     ///
     /// 返回 true = 允许推送。Redis 未配置或查询失败时**放行**（fail-open）：限流是
     /// 反骚扰的优化，不是正确性闸门；Redis 抖动时宁可多推一条，也不能把该到的
     /// 推送全部拦掉。去重键先占，命中的重复推送不消耗限流额度。
-    async fn admission_allowed(&self, user_id: u64, conversation_id: u64) -> bool {
+    pub(crate) async fn admission_allowed(&self, user_id: u64, conversation_id: u64) -> bool {
         let Some(redis) = &self.redis else {
             return true;
         };
@@ -331,11 +332,20 @@ impl PushPlanner {
         }
         let unread_total = ctx.unread_total;
 
-        // 推送准入：去重 + 限流（PUSH_SPEC §10）。放在 mute 之后、生成 intent 之前，
-        // 设备级 / 用户级两条路径共用同一道闸。
-        if !self.admission_allowed(recipient_id, conversation_id).await {
-            return Ok(());
-        }
+        let sender_name = if ctx.show_preview {
+            match &self.device_repo {
+                Some(repo) => match repo.push_sender_name(sender_id).await {
+                    Ok(name) => name,
+                    Err(error) => {
+                        warn!(sender_id, %error, "推送发送者名称查询失败，使用默认标题");
+                        None
+                    }
+                },
+                None => None,
+            }
+        } else { None };
+
+        // 准入由 Worker 在取消窗口结束后检查，在线送达后取消的 intent 不消耗额度。
 
         // ✨ Phase 3.5: 如果指定了 device_id，只为该设备生成 Intent
         if let Some(device_id) = device_id {
@@ -348,6 +358,7 @@ impl PushPlanner {
                 device_id.clone(), // ✨ 设备级 Intent
                 sender_id,
                 PushPayload {
+                    sender_name: sender_name.clone(),
                     r#type: "new_message".to_string(),
                     conversation_id,
                     channel_type,
@@ -407,6 +418,7 @@ impl PushPlanner {
             "".to_string(), // 旧逻辑：device_id 为空
             sender_id,
             PushPayload {
+                sender_name,
                 r#type: "new_message".to_string(),
                 conversation_id,
                 channel_type,
@@ -532,6 +544,7 @@ impl PushPlanner {
             String::new(),
             requester_id,
             PushPayload {
+                sender_name: None,
                 r#type: PushPayload::TYPE_FRIEND_REQUEST.to_string(),
                 conversation_id: 0,
                 channel_type: 0,
@@ -610,6 +623,7 @@ impl PushPlanner {
                 String::new(),
                 0,
                 PushPayload {
+                    sender_name: None,
                     r#type: "revoke".to_string(),
                     conversation_id,
                     channel_type: 0,

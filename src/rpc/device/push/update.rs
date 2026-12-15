@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 ///
 /// 更新设备推送状态（前台/后台切换时调用）
 pub async fn handle(body: Value, services: RpcServiceContext, ctx: RpcContext) -> RpcResult<Value> {
-    tracing::debug!("RPC device/push/update 请求: {:?}", body);
+    tracing::debug!("RPC device/push/update 请求");
 
     // 1. 解析请求
     let request: DevicePushUpdateRequest = serde_json::from_value(body)
@@ -35,6 +35,9 @@ pub async fn handle(body: Value, services: RpcServiceContext, ctx: RpcContext) -
 
     // 2. 获取当前用户 ID
     let user_id = crate::rpc::get_current_user_id(&ctx)?;
+    if ctx.device_id.as_deref() != Some(request.device_id.as_str()) {
+        return Err(RpcError::validation("只能更新当前登录设备的推送绑定"));
+    }
 
     // 3. 更新设备状态
     services
@@ -50,7 +53,10 @@ pub async fn handle(body: Value, services: RpcServiceContext, ctx: RpcContext) -
             request.push_sound,
         )
         .await
-        .map_err(|e| RpcError::internal(format!("更新设备推送状态失败: {}", e)))?;
+        .map_err(|e| match e {
+            crate::error::ServerError::BadRequest(message) => RpcError::validation(message),
+            other => RpcError::internal(format!("更新设备推送状态失败: {}", other)),
+        })?;
 
     tracing::debug!(
         "✅ 设备推送状态已更新: user_id={}, device_id={}, apns_armed={}",

@@ -127,6 +127,13 @@ base_url = "http://127.0.0.1:8000"
 [push]
 enabled = false
 
+[push.jpush]
+enabled = false
+# Inject PUSH_JPUSH_APP_KEY and PUSH_JPUSH_MASTER_SECRET into the server environment.
+apns_production = true
+time_to_live = 86400
+# android_channel_id = "privchat_messages"
+
 [push.apns]
 enabled = false
 bundle_id = "com.netonstream.privchat"
